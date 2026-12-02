@@ -178,7 +178,8 @@ function starLines(size, tube, material) {
 }
 
 /* ---------- Yumuşak, göz kırpan noktalar için ortak gölgelendirici ---------- */
-const pointUniforms = { uTime: { value: 0 }, uPix: { value: 1 }, uFade: { value: 1 } };
+// Telefonda parıltı efekti kapalı: noktaları daha parlak çiz ki galaksinin kolları görünsün
+const pointUniforms = { uTime: { value: 0 }, uPix: { value: 1 }, uFade: { value: 1 }, uGain: { value: small ? 2.6 : 1 } };
 function pointsMaterial(size, twinkle) {
   return new THREE.ShaderMaterial({
     uniforms: { ...pointUniforms, uSize: { value: size }, uTwinkle: { value: twinkle } },
@@ -194,11 +195,11 @@ function pointsMaterial(size, twinkle) {
         vTw = 1.0 - uTwinkle + uTwinkle * (0.55 + 0.45 * sin(uTime * (0.6 + aPhase) + aPhase * 6.28));
       }`,
     fragmentShader: `
-      uniform float uFade;
+      uniform float uFade, uGain;
       varying vec3 vColor; varying float vTw;
       void main(){
         float d = length(gl_PointCoord - 0.5);
-        float a = pow(1.0 - clamp(d * 2.0, 0.0, 1.0), 2.6) * vTw * uFade;
+        float a = min(1.0, pow(1.0 - clamp(d * 2.0, 0.0, 1.0), 2.6) * vTw * uFade * uGain);
         gl_FragColor = vec4(vColor * a, a);
       }`,
     vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -242,7 +243,7 @@ const gateU = gatePoints.map(nearestU);
 
 /* ---------- Galaksi: spiral kollar, yoğun merkez ---------- */
 const galaxy = (() => {
-  const count = small ? 11000 : 32000, R = 120, branches = 4, spin = 1.15, rnd = 0.32, pow = 3;
+  const count = small ? 18000 : 32000, R = 120, branches = 4, spin = 1.15, rnd = 0.32, pow = 3;
   const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), sc = new Float32Array(count);
   const inside = new THREE.Color('#ffd08a'), outside = new THREE.Color('#5a4cff'), c = new THREE.Color();
   for (let i = 0; i < count; i++) {
@@ -259,7 +260,7 @@ const galaxy = (() => {
     col.set([c.r, c.g, c.b], i * 3);
     sc[i] = (bulge ? 1.4 : 0.6) + Math.random() * 1.2;
   }
-  const pts = pointCloud(pos, col, sc, pointsMaterial(small ? 0.9 : 0.75, 0.25));
+  const pts = pointCloud(pos, col, sc, pointsMaterial(small ? 1.35 : 0.75, 0.25));
   const g = new THREE.Group();
   g.add(pts);
   g.add(glowSprite(new THREE.Color('#ffcf8a'), 46, 0.16, false));
@@ -639,7 +640,8 @@ function frame(t) {
     if (uNow > 0.9) look.lerp(FINAL, ease((uNow - 0.9) / 0.1));
     // Varıştan sonra: galaksinin merkezinden geri çekilip yukarıdan bütün galaksiyi görecek açıya yüksel
     if (orbitNow > 0.0001) {
-      const r = lerp(34, 178, orbitNow), th = lerp(0, 0.78, orbitNow);
+      // Dikey ekranda (telefon) daha yakında dur: galaksi ekranı doldursun, uzakta minik kalmasın
+      const r = lerp(34, camera.aspect < 1 ? 88 : 178, orbitNow), th = lerp(0, camera.aspect < 1 ? 0.7 : 0.78, orbitNow);
       const ph = lerp(0, 0.6, orbitNow) + (calm ? 0 : t * 0.000015 * orbitNow);
       orbitPos.set(Math.sin(ph) * Math.cos(th) * r, Math.sin(th) * r, Math.cos(ph) * Math.cos(th) * r).add(FINAL);
       camPos.copy(orbitPos);
