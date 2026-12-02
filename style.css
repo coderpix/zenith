@@ -173,3 +173,13 @@ footer{padding:40px var(--pad) 90px;color:var(--fg)}
   .hero{padding-top:96px;padding-bottom:70px}
   .hero .mega{font-size:clamp(64px,22vw,110px)}
 }
+
+/* Son kısım: uzay teması sürer, galaksi yukarıdan görünür */
+footer{padding-top:clamp(120px,16vw,220px)}
+.foot-end{text-align:center;margin-bottom:clamp(40px,6vw,80px)}
+.foot-line{font:italic 300 clamp(30px,3.6vw,56px)/1.2 var(--serif);margin:16px 0 34px;text-shadow:0 0 24px #000}
+.foot-back{display:inline-block;padding:14px 30px;border:1px solid #d9ae6288;border-radius:99px;font-size:12px;letter-spacing:.26em;text-transform:uppercase;color:var(--gold);background:#04060b80;backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.foot-back:hover{border-color:var(--gold-2)}
+.foot-mega{background:linear-gradient(180deg,#fff3d6 15%,#e8bd6e 60%,#8a6118);-webkit-background-clip:text;background-clip:text;filter:drop-shadow(0 0 40px #e8a94a55)}
+.foot-row{border-top:1px solid #d9ae6226;padding-top:26px}
+.works,.rules,.flow{text-shadow:0 0 22px #000a}

@@ -491,6 +491,21 @@ const orbiters = COLORS.slice(0, 7).map((c, i) => {
 finalGroup.position.copy(FINAL);
 scene.add(finalGroup);
 
+/* ---------- Yolculuk haritası (yalnızca sonda, yukarıdan bakınca görünür) ---------- */
+const journey = (() => {
+  const lineMat = new THREE.MeshBasicMaterial({ color: '#e8bd6e', transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const line = new THREE.Mesh(new THREE.TubeGeometry(path, 900, 0.16, 6, false), lineMat);
+  const dots = [DOOR_POINT, ...gatePoints].map((p, i) => {
+    const s = glowSprite(new THREE.Color(i ? COLORS[i - 1] : '#ffd27a'), i ? 8 : 12, 0, false);
+    s.position.copy(p);
+    return s;
+  });
+  const g = new THREE.Group();
+  g.add(line, ...dots);
+  scene.add(g);
+  return { lineMat, dots };
+})();
+
 /* ---------- Görüntü işleme ---------- */
 let composer = null, bloom = null;
 function setupRenderer() {
@@ -523,7 +538,7 @@ function setupRenderer() {
 const gateSections = $$('.gate');
 gateSections.forEach((el) => el.style.setProperty('--gate', COLORS[+el.dataset.gate]));
 const doorSec = $('#kapi'), openSec = $('#acilis'), intro = $('#kapilar'), arrive = $('#varis'), flow = $('#akis'), edu = $('#calismalar');
-let anchors = [], lightFrom = 0, lightTo = 1, openFrom = 0, openTo = 1;
+let anchors = [], openFrom = 0, openTo = 1, orbitFrom = 1, orbitTo = 2;
 function measure() {
   const vh = innerHeight;
   const center = (el) => el.offsetTop + el.offsetHeight / 2 - vh / 2;
@@ -539,8 +554,9 @@ function measure() {
   const back = 12 / PATH_LEN;
   gateSections.forEach((el, k) => anchors.push({ s: center(el), u: gateU[k] - back }));
   anchors.push({ s: center(arrive), u: 1 });
-  lightFrom = center(arrive) + vh * 0.2;
-  lightTo = flow.offsetTop + vh * 0.35;
+  // Varıştan sonra kamera galaksinin üstüne yükselir; sayfanın sonuna kadar sürer
+  orbitFrom = center(arrive) + vh * 0.25;
+  orbitTo = Math.max(orbitFrom + vh, document.documentElement.scrollHeight - vh);
 }
 function mapU(s) {
   if (s <= anchors[0].s) return anchors[0].u;
@@ -591,7 +607,8 @@ function sections() {
 }
 
 /* ================= Ana döngü ================= */
-let uNow = 0, light = 0, openNow = 0, last = performance.now();
+let uNow = 0, light = 0, openNow = 0, orbitNow = 0, last = performance.now();
+const orbitPos = new THREE.Vector3();
 const camPos = new THREE.Vector3(), look = new THREE.Vector3(), tmpV = new THREE.Vector3();
 const goldA = new THREE.Color('#e8bd6e'), goldB = new THREE.Color('#8a6118');
 function frame(t) {
@@ -603,8 +620,8 @@ function frame(t) {
   uNow = calm ? uTarget : uNow + (uTarget - uNow) * k;
   const O = ease(clamp((s - openFrom) / Math.max(1, openTo - openFrom)));
   openNow = calm ? O : openNow + (O - openNow) * k;
-  const L = ease(clamp((s - lightFrom) / Math.max(1, lightTo - lightFrom)));
-  light = calm ? L : light + (L - light) * (1 - Math.exp(-dt / 180));
+  const P = ease(clamp((s - orbitFrom) / Math.max(1, orbitTo - orbitFrom)));
+  orbitNow = calm ? P : orbitNow + (P - orbitNow) * (1 - Math.exp(-dt / 220));
 
   if (renderer) {
     pointUniforms.uTime.value = t * 0.001;
@@ -618,10 +635,18 @@ function frame(t) {
     const far = clamp((camPos.z - 48) / 40);
     if (uNow < doorU) look.lerp(tmpV.set(0, 2.4 + 0.5 * far, DOOR_Z), 0.65 * (1 - clamp((uNow - (doorU - 6 / PATH_LEN)) / (6 / PATH_LEN))));
     if (uNow > 0.9) look.lerp(FINAL, ease((uNow - 0.9) / 0.1));
+    // Varıştan sonra: galaksinin merkezinden geri çekilip yukarıdan bütün galaksiyi görecek açıya yüksel
+    if (orbitNow > 0.0001) {
+      const r = lerp(34, 178, orbitNow), th = lerp(0, 0.78, orbitNow);
+      const ph = lerp(0, 0.6, orbitNow) + (calm ? 0 : t * 0.000015 * orbitNow);
+      orbitPos.set(Math.sin(ph) * Math.cos(th) * r, Math.sin(th) * r, Math.cos(ph) * Math.cos(th) * r).add(FINAL);
+      camPos.copy(orbitPos);
+      look.lerp(FINAL, clamp(orbitNow * 4));
+    }
     camera.position.copy(camPos);
-    if (!calm) camera.position.add(tmpV.set(pmx * 0.8, -pmy * 0.5, 0));
+    if (!calm) camera.position.add(tmpV.set(pmx * (0.8 + orbitNow * 6), -pmy * (0.5 + orbitNow * 4), 0));
     camera.lookAt(look);
-    if (!calm) camera.rotateZ(Math.sin(uNow * Math.PI * 3) * 0.04);
+    if (!calm) camera.rotateZ(Math.sin(uNow * Math.PI * 3) * 0.04 * (1 - orbitNow));
 
     // Kapı: süzülür, kanatlar açılır, içeriden ışık taşar
     door.g.position.y = door.baseY + (calm ? 0 : Math.sin(t * 0.0006) * 0.22);
@@ -638,7 +663,12 @@ function frame(t) {
     door.topGlow.material.opacity = 0.45 + 0.25 * Math.sin(t * 0.002) + openNow * 0.2;
     // Kapıdan geçince arkada kalan kapı söner
     const passed = clamp((uNow - doorU) / (14 / PATH_LEN));
-    door.g.visible = passed < 1;
+    door.g.visible = passed < 1 || orbitNow > 0.12; // yukarıdan bakınca kapı yolun başında yine görünür
+
+    // Yolculuk haritası: geçilen yol altın bir iz, kapı ve on kapı ışık noktaları olarak belirir
+    const mapA = ease(clamp((orbitNow - 0.12) / 0.45));
+    journey.lineMat.opacity = mapA * 0.75;
+    journey.dots.forEach((d) => { d.material.opacity = mapA * 0.85; });
 
     gates.forEach((g, i) => {
       const act = ease(clamp((uNow - (gateU[i] - 0.06)) / 0.05));
@@ -661,20 +691,24 @@ function frame(t) {
       });
       dust.rotation.z += 0.0002;
     }
-    core.material.opacity = 0.22 + 0.3 * f;
+    // Geri çekilirken büyük yıldız ekranı çizgilerle kaplamasın: hızla söner, yerini galaksi alır
+    const fadeStar = 1 - clamp(orbitNow * 3);
+    finalMat.opacity = 0.95 * fadeStar;
+    core.material.opacity = (0.22 + 0.3 * f) * (1 - clamp(orbitNow * 2));
+    bigStar.visible = innerStar.visible = fadeStar > 0.01;
     finalMat.color.copy(goldA).lerp(goldB, light);
 
     // Aydınlığa açılış
     scene.background.copy(NIGHT).lerp(IVORY, light);
     scene.fog.color.copy(scene.background);
-    scene.fog.density = lerp(0.011, 0.004, light);
+    scene.fog.density = lerp(0.011, 0.0012, orbitNow);
     pointUniforms.uFade.value = 1 - light * 0.9;
     if (bloom) {
       // Kapının önünde parıltı eşiği yüksek (metal beyaza boğulmasın), içeride düşük (kapılar ışısın)
       bloom.threshold = lerp(0.55, 0.12, clamp((uNow - doorU) / (12 / PATH_LEN)));
       // Kapı açılırken parıltıyı kıs: ışığın şekli (huzmeler, iç ışık) seçilebilsin
       const atDoor = 1 - clamp((uNow - doorU) / (10 / PATH_LEN));
-      bloom.strength = lerp(0.95, 0.12, light) * lerp(1, 0.55, openNow * atDoor);
+      bloom.strength = lerp(0.95, 0.8, orbitNow) * lerp(1, 0.55, openNow * atDoor);
     }
 
     if (composer) composer.render(); else renderer.render(scene, camera);
