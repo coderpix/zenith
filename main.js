@@ -494,7 +494,9 @@ scene.add(finalGroup);
 /* ---------- Yolculuk haritası (yalnızca sonda, yukarıdan bakınca görünür) ---------- */
 const journey = (() => {
   const lineMat = new THREE.MeshBasicMaterial({ color: '#e8bd6e', transparent: true, opacity: 0, depthWrite: false, fog: false });
-  const line = new THREE.Mesh(new THREE.TubeGeometry(path, 900, 0.16, 6, false), lineMat);
+  // İz, kameranın durduğu yerde kesilmez: aynı akışla galaksinin tam merkezine kadar uzanır
+  const trail = new THREE.CatmullRomCurve3([...pathPoints, FINAL.clone()]);
+  const line = new THREE.Mesh(new THREE.TubeGeometry(trail, 1000, 0.16, 6, false), lineMat);
   const dots = [DOOR_POINT, ...gatePoints].map((p, i) => {
     const s = glowSprite(new THREE.Color(i ? COLORS[i - 1] : '#ffd27a'), i ? 8 : 12, 0, false);
     s.position.copy(p);
