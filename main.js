@@ -1,0 +1,704 @@
+// Zenith V3 — "Kapı": uzayda süzülen, üzerinde yıldız olan bir kapı açılır; kamera içeri girip
+// on kapılı yolculuktan galaksinin merkezine varır. Hepsi kodla üretilir (Three.js + Lenis, MIT).
+import * as THREE from 'three';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const $ = (s) => document.querySelector(s);
+const $$ = (s) => [...document.querySelectorAll(s)];
+const root = document.documentElement;
+const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const ease = (t) => t * t * (3 - 2 * t);
+const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const fine = matchMedia('(hover: hover) and (pointer: fine)').matches;
+const small = innerWidth < 860 || matchMedia('(pointer: coarse)').matches;
+
+const COLORS = ['#ff4a4a', '#ff8f3a', '#ffd447', '#45e08f', '#3fc9f5', '#6476ff', '#b06bff', '#e8bd6e', '#f6dca6', '#ffffff'];
+const NIGHT = new THREE.Color('#03040a');
+const IVORY = new THREE.Color('#f3ead8');
+
+/* ================= Açılış ekranı ================= */
+const STATUS = ['Galaksi dönüyor…', 'Yıldızlar yakılıyor…', 'Kapı beliriyor…', 'Eşik hazırlanıyor…'];
+const loader = $('#loader');
+const t0 = performance.now();
+let sceneReady = false, opened = false;
+function openSite() {
+  if (opened) return;
+  opened = true;
+  loader.classList.add('done');
+  root.classList.remove('is-loading');
+  if (lenis) lenis.start();
+  startReveals();
+  setTimeout(() => loader.remove(), 1300);
+}
+function loaderTick(t) {
+  if (opened) return;
+  const elapsed = (t - t0) / 2600;
+  const shown = sceneReady ? clamp(elapsed) : Math.min(0.85, elapsed);
+  $('#loaderBar').style.transform = `scaleX(${shown.toFixed(4)})`;
+  $('#loaderCount').textContent = String(Math.round(shown * 100)).padStart(3, '0');
+  $('#loaderStatus').textContent = STATUS[Math.min(STATUS.length - 1, Math.floor(shown * STATUS.length))];
+  if (shown >= 1) setTimeout(openSite, 250);
+  else requestAnimationFrame(loaderTick);
+}
+$('#loaderSkip').addEventListener('click', openSite);
+
+/* ================= Yumuşak kaydırma ================= */
+const lenis = !calm && typeof window.Lenis === 'function' ? new window.Lenis({ lerp: 0.08, anchors: true }) : null;
+if (lenis) { lenis.stop(); window.zenithLenis = lenis; }
+
+/* ================= Harf harf beliren başlıklar ================= */
+function split(el) {
+  el.setAttribute('aria-label', el.textContent.replace(/\s+/g, ' ').trim());
+  let n = 0;
+  const walk = (node) => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType === 3) {
+        const frag = document.createDocumentFragment();
+        for (const part of child.textContent.split(/(\s+)/)) {
+          if (!part) continue;
+          if (/^\s+$/.test(part)) { frag.append(' '); continue; }
+          const w = document.createElement('span');
+          w.className = 'w';
+          w.setAttribute('aria-hidden', 'true');
+          for (const ch of part) {
+            const c = document.createElement('span');
+            c.className = 'c';
+            c.style.setProperty('--i', n++);
+            c.textContent = ch;
+            w.append(c);
+          }
+          frag.append(w);
+        }
+        child.replaceWith(frag);
+      } else if (child.nodeType === 1) walk(child);
+    }
+  };
+  walk(el);
+  el.classList.add('split');
+}
+$$('.split-me').forEach(split);
+for (const c of $$('.hero .mega .c')) {
+  c.style.backgroundImage = 'linear-gradient(180deg,#fff8e6 20%,#d9ae62 75%,#8a6118)';
+  c.style.webkitBackgroundClip = 'text';
+  c.style.backgroundClip = 'text';
+}
+function startReveals() {
+  const io = new IntersectionObserver((list) => {
+    for (const e of list) {
+      if (e.isIntersecting) e.target.classList.add('in');
+      else if (e.boundingClientRect.top > 0) e.target.classList.remove('in');
+    }
+  }, { rootMargin: '0px 0px -15% 0px' });
+  $$('.split, .foot-mega').forEach((el) => io.observe(el));
+}
+
+/* ================= Etkileşim ================= */
+for (const a of $$('[data-roll]')) a.innerHTML = `<span>${a.textContent}</span>`;
+if (fine) {
+  for (const card of $$('.cards li')) {
+    card.addEventListener('pointermove', (e) => {
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${e.clientX - r.left}px`);
+      card.style.setProperty('--my', `${e.clientY - r.top}px`);
+    });
+  }
+}
+const cursor = $('#cursor');
+let cx = -100, cy = -100, tx = -100, ty = -100, mx = 0, my = 0, pmx = 0, pmy = 0;
+addEventListener('pointermove', (e) => {
+  tx = e.clientX; ty = e.clientY;
+  mx = (e.clientX / innerWidth) * 2 - 1;
+  my = (e.clientY / innerHeight) * 2 - 1;
+}, { passive: true });
+if (fine && !calm) {
+  root.classList.add('has-cursor');
+  document.addEventListener('pointerover', (e) => cursor.classList.toggle('big', !!e.target.closest('a, button, .cards li')));
+}
+
+/* ================= Sahne ================= */
+const canvas = $('#world');
+let renderer = null;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: !small, powerPreference: 'high-performance' });
+} catch {
+  root.classList.add('no-webgl');
+}
+const scene = new THREE.Scene();
+scene.background = NIGHT.clone();
+scene.fog = new THREE.FogExp2(NIGHT.clone(), 0.011);
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.1, 900);
+if (renderer) {
+  // Altın çerçevenin yansıması için yumuşak bir stüdyo ışığı ortamı
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.32; // altın parlasın ama beyaza dönmesin
+}
+
+function glowTexture() {
+  const c = document.createElement('canvas');
+  // 512 piksel: kamera parıltıya yaklaştığında doku büyütülüp pikselleşmesin
+  c.width = c.height = 512;
+  const g = c.getContext('2d');
+  const r = g.createRadialGradient(256, 256, 0, 256, 256, 256);
+  for (let i = 0; i <= 12; i++) {
+    const x = i / 12;
+    r.addColorStop(x, `rgba(255,255,255,${(Math.pow(1 - x, 2.4)).toFixed(4)})`);
+  }
+  g.fillStyle = r;
+  g.fillRect(0, 0, 512, 512);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
+  return t;
+}
+const GLOW = glowTexture();
+function glowSprite(color, scale, opacity, fog = true) {
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: GLOW, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog,
+  }));
+  s.scale.setScalar(scale);
+  return s;
+}
+// Sekiz köşeli yıldız çizgisi (kare + eşkenar dörtgen)
+function starLines(size, tube, material) {
+  const g = new THREE.Group();
+  for (const pts of [[[-7, -7], [7, -7], [7, 7], [-7, 7]], [[0, -10], [10, 0], [0, 10], [-10, 0]]]) {
+    const v = pts.map(([x, y]) => new THREE.Vector3((x * size) / 10, (y * size) / 10, 0));
+    const p = new THREE.CurvePath();
+    for (let i = 0; i < 4; i++) p.add(new THREE.LineCurve3(v[i], v[(i + 1) % 4]));
+    g.add(new THREE.Mesh(new THREE.TubeGeometry(p, 160, tube, 12, true), material));
+  }
+  return g;
+}
+
+/* ---------- Yumuşak, göz kırpan noktalar için ortak gölgelendirici ---------- */
+const pointUniforms = { uTime: { value: 0 }, uPix: { value: 1 }, uFade: { value: 1 } };
+function pointsMaterial(size, twinkle) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...pointUniforms, uSize: { value: size }, uTwinkle: { value: twinkle } },
+    vertexShader: `
+      uniform float uTime, uPix, uSize, uTwinkle;
+      attribute float aScale; attribute float aPhase;
+      varying vec3 vColor; varying float vTw;
+      void main(){
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = uSize * aScale * uPix * (300.0 / -mv.z);
+        vColor = color;
+        vTw = 1.0 - uTwinkle + uTwinkle * (0.55 + 0.45 * sin(uTime * (0.6 + aPhase) + aPhase * 6.28));
+      }`,
+    fragmentShader: `
+      uniform float uFade;
+      varying vec3 vColor; varying float vTw;
+      void main(){
+        float d = length(gl_PointCoord - 0.5);
+        float a = pow(1.0 - clamp(d * 2.0, 0.0, 1.0), 2.6) * vTw * uFade;
+        gl_FragColor = vec4(vColor * a, a);
+      }`,
+    vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+}
+function pointCloud(positions, colors, scales, material) {
+  const g = new THREE.BufferGeometry();
+  const n = scales.length;
+  const phase = new Float32Array(n).map(() => Math.random());
+  g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  g.setAttribute('aScale', new THREE.BufferAttribute(scales, 1));
+  g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
+  return new THREE.Points(g, material);
+}
+
+/* ---------- Yol: uzaktan kapıya, kapıdan geçip on kapıya ---------- */
+const GATES = 10, GAP = 16, DOOR_Z = 26;
+const DOOR_POINT = new THREE.Vector3(0, 0, DOOR_Z);
+const gatePoints = [];
+const pathPoints = [new THREE.Vector3(0, 3, 92), new THREE.Vector3(0, 0.8, 52), new THREE.Vector3(0, 0, 38), DOOR_POINT.clone(), new THREE.Vector3(0, 0, 12)];
+for (let k = 0; k < GATES; k++) {
+  const p = new THREE.Vector3(Math.sin(k * 0.85) * 4.2, Math.cos(k * 0.65) * 2.2, -(k + 1) * GAP);
+  gatePoints.push(p);
+  pathPoints.push(p);
+}
+pathPoints.push(new THREE.Vector3(0, 0, -(GATES + 1) * GAP));
+const path = new THREE.CatmullRomCurve3(pathPoints);
+const PATH_LEN = path.getLength();
+const FINAL = new THREE.Vector3(0, 0, -(GATES + 1) * GAP - 34);
+function nearestU(p) {
+  let best = 0, bestD = Infinity;
+  for (let i = 0; i <= 4000; i++) {
+    const d = path.getPointAt(i / 4000).distanceToSquared(p);
+    if (d < bestD) { bestD = d; best = i / 4000; }
+  }
+  return best;
+}
+const doorU = nearestU(DOOR_POINT);
+const gateU = gatePoints.map(nearestU);
+
+/* ---------- Galaksi: spiral kollar, yoğun merkez ---------- */
+const galaxy = (() => {
+  const count = small ? 11000 : 32000, R = 120, branches = 4, spin = 1.15, rnd = 0.32, pow = 3;
+  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), sc = new Float32Array(count);
+  const inside = new THREE.Color('#ffd08a'), outside = new THREE.Color('#5a4cff'), c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const bulge = i < count * 0.14;
+    const r = bulge ? Math.pow(Math.random(), 2) * R * 0.18 : Math.pow(Math.random(), 1.25) * R;
+    const branch = ((i % branches) / branches) * Math.PI * 2;
+    const turn = (r / R) * spin * Math.PI * 2;
+    const off = () => Math.pow(Math.random(), pow) * (Math.random() < 0.5 ? 1 : -1) * rnd * r;
+    pos[i * 3] = Math.cos(branch + turn) * r + off();
+    pos[i * 3 + 1] = off() * (bulge ? 0.8 : 0.25);
+    pos[i * 3 + 2] = Math.sin(branch + turn) * r + off();
+    c.copy(inside).lerp(outside, clamp(r / R * 1.1));
+    if (!bulge && Math.random() < 0.06) c.set(COLORS[(Math.random() * 7) | 0]);
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = (bulge ? 1.4 : 0.6) + Math.random() * 1.2;
+  }
+  const pts = pointCloud(pos, col, sc, pointsMaterial(small ? 0.9 : 0.75, 0.25));
+  const g = new THREE.Group();
+  g.add(pts);
+  g.add(glowSprite(new THREE.Color('#ffcf8a'), 46, 0.16, false));
+  g.position.copy(FINAL);
+  g.rotation.set(1.12, 0, 0.35);
+  scene.add(g);
+  return { g, pts };
+})();
+
+/* ---------- Gökyüzü: uzak, göz kırpan yıldızlar ---------- */
+const sky = (() => {
+  const n = small ? 1800 : 4200;
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), sc = new Float32Array(n);
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, r = 380 + Math.random() * 120;
+    const s = Math.sqrt(1 - u * u);
+    pos.set([Math.cos(a) * s * r, u * r, Math.sin(a) * s * r], i * 3);
+    c.set(Math.random() < 0.1 ? COLORS[(Math.random() * 7) | 0] : (Math.random() < 0.6 ? '#ffffff' : '#ffe2b0'));
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = 0.4 + Math.pow(Math.random(), 3) * 2.6;
+  }
+  const p = pointCloud(pos, col, sc, pointsMaterial(small ? 3.2 : 2.6, 1));
+  scene.add(p);
+  return p;
+})();
+
+// Yol boyunca yakın yıldız tozu
+const dust = (() => {
+  const n = small ? 1200 : 3000;
+  const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), sc = new Float32Array(n);
+  const c = new THREE.Color();
+  for (let i = 0; i < n; i++) {
+    const a = Math.random() * Math.PI * 2, r = 5 + Math.pow(Math.random(), 1.6) * 40;
+    pos.set([Math.cos(a) * r, Math.sin(a) * r * 0.7, lerp(FINAL.z, 90, Math.random())], i * 3);
+    c.set(Math.random() < 0.12 ? COLORS[(Math.random() * 7) | 0] : '#fff3d8');
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = 0.3 + Math.random() * 0.9;
+  }
+  const p = pointCloud(pos, col, sc, pointsMaterial(small ? 0.5 : 0.4, 0.6));
+  scene.add(p);
+  return p;
+})();
+
+// Bulutsular: renkli, yumuşak ışık lekeleri
+const NEBULAE = [['#6b3cff', [-90, 30, -140], 160], ['#1ba6c9', [110, -40, -200], 150], ['#ff4f8b', [40, 70, -260], 130], ['#ffb35c', [0, -10, -230], 120], ['#4a5bff', [-60, -60, 10], 110]];
+for (const [c, p, s] of NEBULAE) {
+  const n = glowSprite(new THREE.Color(c), s, 0.07, false);
+  n.position.set(...p);
+  scene.add(n);
+}
+
+/* ---------- Kapı: sivri kemer, altın çerçeve, iki kanat, tepesinde yıldız ---------- */
+const door = (() => {
+  const W = 3.0, H0 = 6, AH = 3.8;         // iç açıklık: yarı genişlik, düz kısım yüksekliği, kemer yüksekliği
+  const OW = 3.75, OAH = 4.6, BASE = -0.45; // dış çerçeve
+  const arch = (w, h0, ah, base = 0) => {
+    const s = new THREE.Shape();
+    s.moveTo(-w, base); s.lineTo(w, base); s.lineTo(w, h0);
+    s.quadraticCurveTo(w, h0 + ah * 0.86, 0, h0 + ah);
+    s.quadraticCurveTo(-w, h0 + ah * 0.86, -w, h0);
+    s.closePath();
+    return s;
+  };
+  const gold = new THREE.MeshStandardMaterial({ color: '#cfa35a', metalness: 1, roughness: 0.26, emissive: '#3a2608', emissiveIntensity: 0.35 });
+  const lacquer = new THREE.MeshStandardMaterial({ color: '#0b1029', metalness: 0.15, roughness: 0.55 });
+  const goldLine = new THREE.MeshStandardMaterial({ color: '#e8c27a', metalness: 1, roughness: 0.2, emissive: '#6b4612', emissiveIntensity: 0.6 });
+
+  const g = new THREE.Group();
+  // Çerçeve: dış kemer eksi iç kemer
+  const outer = arch(OW, H0, OAH, BASE);
+  outer.holes.push(arch(W, H0, AH, 0));
+  const frameGeo = new THREE.ExtrudeGeometry(outer, { depth: 0.7, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 2, curveSegments: 40 });
+  frameGeo.translate(0, 0, -0.35);
+  g.add(new THREE.Mesh(frameGeo, gold));
+
+  // Arkadan sızan ışık
+  // Kapının içindeki ışık: ortası beyaz-altın, kenarlara doğru kehribar; düz beyaz bir yüzey değil
+  const lightMat = new THREE.ShaderMaterial({
+    uniforms: { uOpen: { value: 0 }, uTime: { value: 0 }, uC: { value: new THREE.Vector2(0, (H0 + AH) / 2) } },
+    vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform float uOpen, uTime; uniform vec2 uC; varying vec2 vP;
+      void main(){
+        vec2 d = (vP - uC) / vec2(3.0, 5.0);
+        float r = length(d);
+        float core = exp(-r * r * 4.0);
+        vec3 col = mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.94, 0.8), core);
+        float shimmer = 0.9 + 0.1 * sin(uTime * 1.6 + vP.y * 1.2);
+        float a = (0.07 + uOpen * 0.55) * (0.25 + 0.75 * core) * shimmer;
+        gl_FragColor = vec4(col * a, a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const lightPlane = new THREE.Mesh(new THREE.ShapeGeometry(arch(W - 0.02, H0, AH - 0.02), 40), lightMat);
+  lightPlane.position.z = -0.32;
+  g.add(lightPlane);
+
+  // İki kanat: menteşeleri dış kenarlarda
+  const leafShape = (side) => {
+    const s = new THREE.Shape();
+    const e = side * (W - 0.02), m = side * 0.015;
+    s.moveTo(e, 0); s.lineTo(m, 0); s.lineTo(m, H0 + AH - 0.05);
+    s.quadraticCurveTo(e, H0 + AH * 0.86, e, H0);
+    s.closePath();
+    return s;
+  };
+  const leaves = [-1, 1].map((side) => {
+    const geo = new THREE.ExtrudeGeometry(leafShape(side), { depth: 0.18, bevelEnabled: true, bevelThickness: 0.03, bevelSize: 0.03, bevelSegments: 1, curveSegments: 32 });
+    geo.translate(-side * (W - 0.02), 0, -0.2);
+    const leaf = new THREE.Mesh(geo, lacquer);
+    const pivot = new THREE.Group();
+    pivot.position.x = side * (W - 0.02);
+    pivot.add(leaf);
+    // Kanat işlemesi: yıldız ve iki altın şerit
+    const star = starLines(0.95, 0.028, goldLine);
+    star.position.set(-side * 1.48, 4.6, 0.06);
+    pivot.add(star);
+    for (const y of [1.3, 2.9]) {
+      const band = new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.05, 0.04), goldLine);
+      band.position.set(-side * (W / 2), y, 0.04);
+      pivot.add(band);
+    }
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 24), goldLine);
+    ring.position.set(-side * (W - 0.45), 3.6, 0.1);
+    pivot.add(ring);
+    g.add(pivot);
+    return { pivot, side };
+  });
+
+  // Kapının üzerindeki sekiz köşeli yıldız (dolu, kabartma)
+  const starShape = new THREE.Shape();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2 + Math.PI / 2;
+    const r = i % 2 ? 0.72 : 1.55;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r;
+    if (i) starShape.lineTo(x, y); else starShape.moveTo(x, y);
+  }
+  const topStar = new THREE.Mesh(
+    new THREE.ExtrudeGeometry(starShape, { depth: 0.28, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2 }),
+    new THREE.MeshStandardMaterial({ color: '#f2c879', metalness: 1, roughness: 0.18, emissive: '#ffb347', emissiveIntensity: 0.55 }),
+  );
+  topStar.position.set(0, H0 + OAH + 2.1, -0.1);
+  const topGlow = glowSprite(new THREE.Color('#ffd27a'), 11, 0.55);
+  topGlow.position.copy(topStar.position);
+  g.add(topStar, topGlow);
+
+  // Kapıdan dışarı vuran ışık huzmeleri
+  const rayMat = new THREE.ShaderMaterial({
+    uniforms: { uOpen: { value: 0 }, uTime: { value: 0 } },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform float uOpen, uTime; varying vec2 vUv;
+      void main(){
+        float along = pow(vUv.y, 1.6);
+        float across = pow(1.0 - abs(vUv.x - 0.5) * 2.0, 2.0);
+        float flick = 0.8 + 0.2 * sin(uTime * 2.0 + vUv.y * 6.0);
+        float a = along * across * uOpen * 0.16 * flick;
+        gl_FragColor = vec4(vec3(1.0, 0.82, 0.55) * a, a);
+      }`,
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+  });
+  const rays = new THREE.Group();
+  for (let i = 0; i < 14; i++) {
+    const len = 14 + Math.random() * 8;
+    const geo = new THREE.PlaneGeometry(0.3 + Math.random() * 0.9, len, 1, 8);
+    geo.rotateX(-Math.PI / 2);
+    geo.translate(0, 0, len / 2);
+    const ray = new THREE.Mesh(geo, rayMat);
+    const ox = (Math.random() * 2 - 1) * 2.2, oy = (Math.random() * 2 - 1) * 3.2;
+    ray.position.set(ox, (H0 + AH) / 2 + oy, -0.3);
+    ray.rotation.set(-oy * 0.035, ox * 0.05, Math.random() * Math.PI);
+    rays.add(ray);
+  }
+  g.add(rays);
+
+  const doorGlow = glowSprite(new THREE.Color('#fff0c8'), 12, 0.06);
+  doorGlow.position.set(0, (H0 + AH) / 2, -1);
+  g.add(doorGlow);
+
+  const warm = new THREE.PointLight('#ffd9a0', 3, 0, 1.6);
+  warm.position.set(0, (H0 + AH) / 2, -2.5);
+  g.add(warm);
+
+  // Kapı yolun üzerinde: geçit merkezi kameranın geçtiği yükseklikte
+  const baseY = -(H0 + AH) / 2 + 0.3;
+  g.position.set(0, baseY, DOOR_Z);
+  scene.add(g);
+  return { g, leaves, lightU: lightMat.uniforms, rayU: rayMat.uniforms, doorGlow, topStar, topGlow, warm, baseY };
+})();
+
+scene.add(new THREE.AmbientLight('#8a94c8', 0.6));
+const rim = new THREE.DirectionalLight('#9fb0ff', 1.4);
+rim.position.set(-20, 30, 40);
+scene.add(rim);
+const keyLight = new THREE.DirectionalLight('#ffd9a8', 1.1);
+keyLight.position.set(25, 10, 60);
+scene.add(keyLight);
+
+/* ---------- On kapı (V2'den) ---------- */
+const gates = gatePoints.map((p, k) => {
+  const color = new THREE.Color(COLORS[k]);
+  const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false });
+  const g = new THREE.Group();
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.022, 8, 180), mat);
+  const star = starLines(2.3, 0.03, mat);
+  const halo = glowSprite(color, 9, 0.12);
+  g.add(ring, star, halo);
+  g.position.copy(p);
+  g.lookAt(p.clone().add(path.getTangentAt(gateU[k])));
+  scene.add(g);
+  return { g, mat, star, ring, halo };
+});
+
+/* ---------- Galaksinin merkezindeki büyük yıldız ---------- */
+const finalMat = new THREE.MeshBasicMaterial({ color: '#e8bd6e', transparent: true, opacity: 0.95 });
+const finalGroup = new THREE.Group();
+const bigStar = starLines(7, 0.07, finalMat);
+const innerStar = starLines(4.2, 0.05, finalMat);
+innerStar.rotation.z = Math.PI / 8;
+const core = glowSprite(new THREE.Color('#ffe3a6'), 17, 0.4);
+finalGroup.add(bigStar, innerStar, core);
+const orbiters = COLORS.slice(0, 7).map((c, i) => {
+  const s = glowSprite(new THREE.Color(c), 2.4, 0.95);
+  s.userData.a = (i / 7) * Math.PI * 2;
+  finalGroup.add(s);
+  return s;
+});
+finalGroup.position.copy(FINAL);
+scene.add(finalGroup);
+
+/* ---------- Görüntü işleme ---------- */
+let composer = null, bloom = null;
+function setupRenderer() {
+  if (!renderer) return;
+  const dpr = Math.min(devicePixelRatio || 1, small ? 1.5 : 2);
+  renderer.setPixelRatio(dpr);
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  pointUniforms.uPix.value = dpr * (innerHeight / 900);
+  camera.aspect = innerWidth / innerHeight;
+  camera.fov = innerWidth < innerHeight ? 74 : 58;
+  camera.updateProjectionMatrix();
+  if (!small && !calm) {
+    if (!composer) {
+      // Kenar yumuşatmalı hedef: parıltı efekti açıkken kenarlar tırtıklanmasın
+      const target = new THREE.WebGLRenderTarget(innerWidth * dpr, innerHeight * dpr, { samples: 4 });
+      composer = new EffectComposer(renderer, target);
+      composer.addPass(new RenderPass(scene, camera));
+      bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.95, 0.7, 0.12);
+      composer.addPass(bloom);
+      composer.addPass(new OutputPass());
+    }
+    composer.setPixelRatio(dpr);
+    composer.setSize(innerWidth, innerHeight);
+  }
+}
+
+/* ================= Kaydırma ↔ yolculuk ================= */
+const gateSections = $$('.gate');
+gateSections.forEach((el) => el.style.setProperty('--gate', COLORS[+el.dataset.gate]));
+const doorSec = $('#kapi'), openSec = $('#acilis'), intro = $('#kapilar'), arrive = $('#varis'), flow = $('#akis'), edu = $('#calismalar');
+let anchors = [], lightFrom = 0, lightTo = 1, openFrom = 0, openTo = 1;
+function measure() {
+  const vh = innerHeight;
+  const center = (el) => el.offsetTop + el.offsetHeight / 2 - vh / 2;
+  const before = (d) => (doorU - d / PATH_LEN);
+  openFrom = openSec.offsetTop - vh * 0.35;
+  openTo = openSec.offsetTop + openSec.offsetHeight * 0.55 - vh * 0.5;
+  anchors = [
+    { s: 0, u: 0 },
+    { s: center(doorSec), u: before(16) },
+    { s: openTo, u: before(9) },
+    { s: center(intro), u: doorU + 9 / PATH_LEN },
+  ];
+  const back = 12 / PATH_LEN;
+  gateSections.forEach((el, k) => anchors.push({ s: center(el), u: gateU[k] - back }));
+  anchors.push({ s: center(arrive), u: 1 });
+  lightFrom = center(arrive) + vh * 0.2;
+  lightTo = flow.offsetTop + vh * 0.35;
+}
+function mapU(s) {
+  if (s <= anchors[0].s) return anchors[0].u;
+  for (let i = 1; i < anchors.length; i++) {
+    const a = anchors[i - 1], b = anchors[i];
+    if (s <= b.s) return lerp(a.u, b.u, ease(clamp((s - a.s) / Math.max(1, b.s - a.s))));
+  }
+  return 1;
+}
+
+/* ================= Alt bilgi şeridi ================= */
+const marks = [
+  { el: $('#giris'), num: '00', name: 'Giriş' }, { el: doorSec, num: '✦', name: 'Kapı' }, { el: openSec, num: '✦', name: 'Eşik' },
+  { el: intro, num: '00', name: 'Yolculuk' },
+  ...gateSections.map((el) => ({ el, num: el.querySelector('.gate-num').textContent, name: el.querySelector('h3').textContent })),
+  { el: arrive, num: '∞', name: 'Varış' }, { el: flow, num: 'I–III', name: 'Süreç' },
+  { el: edu, num: '✦', name: 'Çalışmalar' }, { el: $('#ilkeler'), num: '✦', name: 'İlkeler' },
+];
+let lastMark = null;
+function hud(s) {
+  const vh = innerHeight;
+  let cur = marks[0];
+  for (const m of marks) if (m.el.getBoundingClientRect().top <= vh * 0.5) cur = m;
+  if (cur !== lastMark) {
+    lastMark = cur;
+    $('#hudNum').textContent = cur.num;
+    $('#hudName').textContent = cur.name;
+  }
+  $('#top').classList.toggle('solid', s > vh * 0.6);
+  $('#hud').classList.toggle('away', $('footer').getBoundingClientRect().top < vh - 40);
+  const max = document.documentElement.scrollHeight - vh;
+  $('#hudBar').style.transform = `scaleX(${(s / Math.max(1, max)).toFixed(4)})`;
+}
+
+function sections() {
+  const vh = innerHeight;
+  for (const el of gateSections) {
+    const art = el.firstElementChild;
+    const r = art.getBoundingClientRect();
+    const d = (r.top + r.height / 2 - vh * 0.5) / vh;
+    art.style.opacity = clamp(1.25 - Math.abs(d) * 2.2).toFixed(3);
+    if (!calm) art.style.transform = `translateY(${(d * -40).toFixed(1)}px)`;
+  }
+  const fr = flow.getBoundingClientRect();
+  const fp = clamp((vh * 0.8 - fr.top) / (fr.height * 0.55));
+  $('#flowPath').style.strokeDashoffset = (1 - fp).toFixed(4);
+  $$('.flow-steps li').forEach((li, i) => li.classList.toggle('on', fp > i / 3 + 0.06));
+}
+
+/* ================= Ana döngü ================= */
+let uNow = 0, light = 0, openNow = 0, last = performance.now();
+const camPos = new THREE.Vector3(), look = new THREE.Vector3(), tmpV = new THREE.Vector3();
+const goldA = new THREE.Color('#e8bd6e'), goldB = new THREE.Color('#8a6118');
+function frame(t) {
+  const dt = Math.min(t - last, 64); last = t;
+  if (lenis) lenis.raf(t);
+  const s = scrollY;
+  const k = 1 - Math.exp(-dt / 160);
+  const uTarget = mapU(s);
+  uNow = calm ? uTarget : uNow + (uTarget - uNow) * k;
+  const O = ease(clamp((s - openFrom) / Math.max(1, openTo - openFrom)));
+  openNow = calm ? O : openNow + (O - openNow) * k;
+  const L = ease(clamp((s - lightFrom) / Math.max(1, lightTo - lightFrom)));
+  light = calm ? L : light + (L - light) * (1 - Math.exp(-dt / 180));
+
+  if (renderer) {
+    pointUniforms.uTime.value = t * 0.001;
+    const kk = 1 - Math.exp(-dt / 300);
+    pmx += (mx - pmx) * kk; pmy += (my - pmy) * kk;
+
+    // Kamera
+    path.getPointAt(clamp(uNow, 0, 1), camPos);
+    path.getPointAt(Math.min(1, uNow + 0.02), look);
+    // Kapıya hafif aşağıdan bakarak yaklaş: tepedeki yıldız da kadrajda kalsın
+    const far = clamp((camPos.z - 48) / 40);
+    if (uNow < doorU) look.lerp(tmpV.set(0, 2.4 + 0.5 * far, DOOR_Z), 0.65 * (1 - clamp((uNow - (doorU - 6 / PATH_LEN)) / (6 / PATH_LEN))));
+    if (uNow > 0.9) look.lerp(FINAL, ease((uNow - 0.9) / 0.1));
+    camera.position.copy(camPos);
+    if (!calm) camera.position.add(tmpV.set(pmx * 0.8, -pmy * 0.5, 0));
+    camera.lookAt(look);
+    if (!calm) camera.rotateZ(Math.sin(uNow * Math.PI * 3) * 0.04);
+
+    // Kapı: süzülür, kanatlar açılır, içeriden ışık taşar
+    door.g.position.y = door.baseY + (calm ? 0 : Math.sin(t * 0.0006) * 0.22);
+    door.g.rotation.y = calm ? 0 : Math.sin(t * 0.00028) * 0.07 * (1 - openNow);
+    for (const l of door.leaves) l.pivot.rotation.y = -l.side * openNow * 1.85;
+    door.lightU.uOpen.value = openNow;
+    door.lightU.uTime.value = t * 0.001;
+    door.rayU.uOpen.value = openNow;
+    door.rayU.uTime.value = t * 0.001;
+    door.doorGlow.material.opacity = 0.05 + openNow * 0.12;
+    door.doorGlow.scale.setScalar(12 + openNow * 6);
+    door.warm.intensity = 3 + openNow * 9;
+    door.topStar.rotation.z = calm ? 0 : t * 0.0004;
+    door.topGlow.material.opacity = 0.45 + 0.25 * Math.sin(t * 0.002) + openNow * 0.2;
+    // Kapıdan geçince arkada kalan kapı söner
+    const passed = clamp((uNow - doorU) / (14 / PATH_LEN));
+    door.g.visible = passed < 1;
+
+    gates.forEach((g, i) => {
+      const act = ease(clamp((uNow - (gateU[i] - 0.06)) / 0.05));
+      const near = clamp((camera.position.distanceTo(g.g.position) - 3) / 9);
+      g.mat.opacity = (0.18 + 0.82 * act) * (0.35 + 0.65 * near);
+      g.halo.material.opacity = (0.06 + 0.24 * act) * near;
+      g.g.scale.setScalar(1 + 0.2 * act);
+      if (!calm) { g.star.rotation.z += 0.0015 + act * 0.008; g.ring.rotation.z -= 0.0008; }
+    });
+
+    const f = ease(clamp((uNow - 0.82) / 0.18));
+    if (!calm) {
+      galaxy.g.rotateY(0.00018 * dt);
+      bigStar.rotation.z += 0.002;
+      innerStar.rotation.z -= 0.003;
+      finalGroup.rotation.y = Math.sin(t * 0.0003) * 0.25;
+      orbiters.forEach((o) => {
+        o.userData.a += 0.004;
+        o.position.set(Math.cos(o.userData.a) * 10.5, Math.sin(o.userData.a) * 10.5, Math.sin(o.userData.a * 2) * 1.5);
+      });
+      dust.rotation.z += 0.0002;
+    }
+    core.material.opacity = 0.22 + 0.3 * f;
+    finalMat.color.copy(goldA).lerp(goldB, light);
+
+    // Aydınlığa açılış
+    scene.background.copy(NIGHT).lerp(IVORY, light);
+    scene.fog.color.copy(scene.background);
+    scene.fog.density = lerp(0.011, 0.004, light);
+    pointUniforms.uFade.value = 1 - light * 0.9;
+    if (bloom) {
+      // Kapının önünde parıltı eşiği yüksek (metal beyaza boğulmasın), içeride düşük (kapılar ışısın)
+      bloom.threshold = lerp(0.55, 0.12, clamp((uNow - doorU) / (12 / PATH_LEN)));
+      // Kapı açılırken parıltıyı kıs: ışığın şekli (huzmeler, iç ışık) seçilebilsin
+      const atDoor = 1 - clamp((uNow - doorU) / (10 / PATH_LEN));
+      bloom.strength = lerp(0.95, 0.12, light) * lerp(1, 0.55, openNow * atDoor);
+    }
+
+    if (composer) composer.render(); else renderer.render(scene, camera);
+  }
+
+  document.body.classList.toggle('is-light', light > 0.5);
+  sections();
+  hud(s);
+  if (fine && !calm) {
+    cx += (tx - cx) * 0.2; cy += (ty - cy) * 0.2;
+    cursor.style.transform = `translate(${cx.toFixed(1)}px,${cy.toFixed(1)}px)`;
+  }
+  requestAnimationFrame(frame);
+}
+
+/* ================= Başlat ================= */
+setupRenderer();
+measure();
+addEventListener('resize', () => { setupRenderer(); measure(); });
+document.fonts?.ready.then(measure);
+addEventListener('load', measure);
+if (renderer) renderer.compile(scene, camera);
+requestAnimationFrame(frame);
+requestAnimationFrame(() => { sceneReady = true; });
+window.zenithV2 = true;
+if (calm) openSite();
+else requestAnimationFrame(loaderTick);
