@@ -182,7 +182,7 @@ function starLines(size, tube, material) {
 const pointUniforms = { uTime: { value: 0 }, uPix: { value: 1 }, uFade: { value: 1 }, uGain: { value: small ? 2.6 : 1 } };
 function pointsMaterial(size, twinkle) {
   return new THREE.ShaderMaterial({
-    uniforms: { ...pointUniforms, uSize: { value: size }, uTwinkle: { value: twinkle } },
+    uniforms: { ...pointUniforms, uSize: { value: size }, uTwinkle: { value: twinkle }, uAlpha: { value: 1 } },
     vertexShader: `
       uniform float uTime, uPix, uSize, uTwinkle;
       attribute float aScale; attribute float aPhase;
@@ -195,11 +195,11 @@ function pointsMaterial(size, twinkle) {
         vTw = 1.0 - uTwinkle + uTwinkle * (0.55 + 0.45 * sin(uTime * (0.6 + aPhase) + aPhase * 6.28));
       }`,
     fragmentShader: `
-      uniform float uFade, uGain;
+      uniform float uFade, uGain, uAlpha;
       varying vec3 vColor; varying float vTw;
       void main(){
         float d = length(gl_PointCoord - 0.5);
-        float a = min(1.0, pow(1.0 - clamp(d * 2.0, 0.0, 1.0), 2.6) * vTw * uFade * uGain);
+        float a = min(1.0, pow(1.0 - clamp(d * 2.0, 0.0, 1.0), 2.6) * vTw * uFade * uGain) * uAlpha;
         gl_FragColor = vec4(vColor * a, a);
       }`,
     vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -214,6 +214,50 @@ function pointCloud(positions, colors, scales, material) {
   g.setAttribute('aScale', new THREE.BufferAttribute(scales, 1));
   g.setAttribute('aPhase', new THREE.BufferAttribute(phase, 1));
   return new THREE.Points(g, material);
+}
+
+/* ---------- Yıldız noktalarından şekiller ---------- */
+// Adresin sonuna ?stars=lines eklenirse eski, çizgili yıldızlar gösterilir (karşılaştırma ve geri dönüş için).
+const PARTICLE_STARS = new URLSearchParams(location.search).get('stars') !== 'lines';
+const STAR_SHAPES = [[[-7, -7], [7, -7], [7, 7], [-7, 7]], [[0, -10], [10, 0], [0, 10], [-10, 0]]];
+const PALETTE = ['#fff3d8', '#ffd08a', '#ffffff', '#9d8cff', '#e8bd6e'];
+const gauss = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.8;
+function sparkColor(base, c) {
+  const r = Math.random();
+  if (r < 0.45) c.copy(base);
+  else if (r < 0.85) c.set(PALETTE[(Math.random() * PALETTE.length) | 0]);
+  else c.set(COLORS[(Math.random() * 7) | 0]);
+  return c;
+}
+// Sekiz köşeli yıldızın çizgilerine dizilmiş, hafifçe dağınık yıldız noktaları
+function starParticles(size, base, count, material, jitter = 0.035) {
+  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), sc = new Float32Array(count);
+  const c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const shape = STAR_SHAPES[i % 2], e = (Math.random() * 4) | 0, k = Math.random();
+    const [ax, ay] = shape[e], [bx, by] = shape[(e + 1) % 4];
+    const spread = Math.random() < 0.85 ? jitter : jitter * 4;   // çoğu çizgide, birazı etrafa saçılmış
+    pos[i * 3] = ((ax + (bx - ax) * k) * size) / 10 + gauss() * spread * size;
+    pos[i * 3 + 1] = ((ay + (by - ay) * k) * size) / 10 + gauss() * spread * size;
+    pos[i * 3 + 2] = gauss() * spread * size * 0.6;
+    sparkColor(base, c);
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = 0.5 + Math.pow(Math.random(), 2) * 1.8;
+  }
+  return pointCloud(pos, col, sc, material);
+}
+// Yıldız noktalarından halka
+function ringParticles(radius, base, count, material) {
+  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), sc = new Float32Array(count);
+  const c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const a = Math.random() * Math.PI * 2, r = radius + gauss() * radius * 0.03;
+    pos.set([Math.cos(a) * r, Math.sin(a) * r, gauss() * 0.08], i * 3);
+    sparkColor(base, c);
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = 0.4 + Math.pow(Math.random(), 2) * 1.6;
+  }
+  return pointCloud(pos, col, sc, material);
 }
 
 /* ---------- Yol: uzaktan kapıya, kapıdan geçip on kapıya ---------- */
@@ -335,7 +379,49 @@ const door = (() => {
   outer.holes.push(arch(W, H0, AH, 0));
   const frameGeo = new THREE.ExtrudeGeometry(outer, { depth: 0.7, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 2, curveSegments: 40 });
   frameGeo.translate(0, 0, -0.35);
-  g.add(new THREE.Mesh(frameGeo, gold));
+  if (!PARTICLE_STARS) g.add(new THREE.Mesh(frameGeo, gold));
+
+  // ---- Yıldız tozundan kapı (ince işçilik) ----
+  const GOLDS = ['#e8bd6e', '#ffd99a', '#fff3d8', '#cfa35a', '#ffe7b8'];
+  const dustMat = PARTICLE_STARS ? pointsMaterial(small ? 0.16 : 0.13, 0.6) : null;
+  if (dustMat) dustMat.uniforms.uAlpha.value = 1.6; // kapının yıldız tozu biraz daha parlak
+  const tmpC = new THREE.Color(), tmpP = new THREE.Vector2();
+  const goldColor = () => (Math.random() < 0.06 ? tmpC.set(COLORS[(Math.random() * 7) | 0]) : tmpC.set(GOLDS[(Math.random() * GOLDS.length) | 0]));
+  // n noktalık bulut; place(i) noktanın konumunu [x, y, z] olarak döndürür
+  const cloud = (n, place, scale = () => 0.5 + Math.pow(Math.random(), 2) * 1.8) => {
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), sc = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      pos.set(place(i), i * 3);
+      goldColor();
+      col.set([tmpC.r, tmpC.g, tmpC.b], i * 3);
+      sc[i] = scale(i);
+    }
+    return pointCloud(pos, col, sc, dustMat);
+  };
+  const N = (d, m) => (small ? m : d);
+  if (PARTICLE_STARS) {
+    const outerS = arch(OW, H0, OAH, BASE), innerS = arch(W, H0, AH, 0);
+    // İç kemerin zemindeki çizgisi geçidin önünü kesmesin
+    const innerPt = (v) => { do { innerS.getPointAt(Math.random(), v); } while (v.y < 0.05); return v; };
+    const a = new THREE.Vector2(), b = new THREE.Vector2();
+    g.add(cloud(N(12000, 6500), () => {
+      const r = Math.random(), j = () => gauss() * 0.015;
+      if (r < 0.3) { outerS.getPointAt(Math.random(), a); return [a.x + j(), a.y + j(), 0.35 + gauss() * 0.03]; }
+      if (r < 0.6) { innerPt(a); return [a.x + j(), a.y + j(), 0.35 + gauss() * 0.03]; }
+      if (r < 0.75) {                                  // kalınlık: kenarların yan yüzleri
+        if (Math.random() < 0.5) outerS.getPointAt(Math.random(), a); else innerPt(a);
+        return [a.x + j(), a.y + j(), -0.35 + Math.random() * 0.7];
+      }
+      const t = Math.random();                         // ön yüz: iki kenar arası seyrek doku
+      outerS.getPointAt(t, a); innerS.getPointAt(t, b);
+      const m = Math.random();
+      return [lerp(a.x, b.x, m) + j(), lerp(a.y, b.y, m) + j(), 0.35 + gauss() * 0.02];
+    }));
+    // Çerçevenin ortasından geçen inci dizisi
+    const midS = arch((OW + W) / 2, H0, (OAH + AH) / 2, BASE / 2);
+    const pearls = midS.getSpacedPoints(N(170, 120)).filter((v) => v.y > BASE / 2 + 0.05);
+    g.add(cloud(pearls.length, (i) => [pearls[i].x, pearls[i].y, 0.38], () => 2.4 + Math.random() * 0.6));
+  }
 
   // Arkadan sızan ışık
   // Kapının içindeki ışık: ortası beyaz-altın, kenarlara doğru kehribar; düz beyaz bir yüzey değil
@@ -375,18 +461,42 @@ const door = (() => {
     const pivot = new THREE.Group();
     pivot.position.x = side * (W - 0.02);
     pivot.add(leaf);
-    // Kanat işlemesi: yıldız ve iki altın şerit
-    const star = starLines(0.95, 0.028, goldLine);
-    star.position.set(-side * 1.48, 4.6, 0.06);
-    pivot.add(star);
-    for (const y of [1.3, 2.9]) {
-      const band = new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.05, 0.04), goldLine);
-      band.position.set(-side * (W / 2), y, 0.04);
-      pivot.add(band);
+    if (PARTICLE_STARS) {
+      // Kanat işlemesi yıldız tozundan: kenar süsü, büyük yıldız, küçük yıldız deseni, halka
+      const ls = leafShape(side), off = -side * (W - 0.02), v = new THREE.Vector2();
+      const mid = new THREE.Vector2(side * 1.5, 4.6), dir = new THREE.Vector2();
+      pivot.add(cloud(N(1100, 650), () => {
+        ls.getPointAt(Math.random(), v);
+        // Yarısı kenarın kendisinde, yarısı biraz içeride: çift sıra kenar süsü
+        if (Math.random() < 0.5) v.add(dir.subVectors(mid, v).normalize().multiplyScalar(0.16));
+        return [v.x + off + gauss() * 0.01, v.y + gauss() * 0.01, 0.03];
+      }));
+      const big = starParticles(0.95, new THREE.Color('#e8bd6e'), N(900, 520), dustMat, 0.012);
+      big.position.set(-side * 1.48, 4.6, 0.04);
+      pivot.add(big);
+      for (const [x, y] of [[0.75, 1.0], [2.2, 1.0], [0.75, 2.1], [2.2, 2.1], [0.75, 3.2], [2.2, 3.2], [1.48, 7.0]]) {
+        const s = starParticles(0.34, new THREE.Color('#ffd99a'), N(170, 100), dustMat, 0.02);
+        s.position.set(-side * x, y, 0.04);
+        s.rotation.z = Math.PI / 8;
+        pivot.add(s);
+      }
+      const handle = ringParticles(0.17, new THREE.Color('#ffe7b8'), N(110, 70), dustMat);
+      handle.position.set(-side * (W - 0.45), 3.6, 0.06);
+      pivot.add(handle);
+    } else {
+      // Kanat işlemesi: yıldız ve iki altın şerit
+      const star = starLines(0.95, 0.028, goldLine);
+      star.position.set(-side * 1.48, 4.6, 0.06);
+      pivot.add(star);
+      for (const y of [1.3, 2.9]) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.05, 0.04), goldLine);
+        band.position.set(-side * (W / 2), y, 0.04);
+        pivot.add(band);
+      }
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 24), goldLine);
+      ring.position.set(-side * (W - 0.45), 3.6, 0.1);
+      pivot.add(ring);
     }
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.025, 8, 24), goldLine);
-    ring.position.set(-side * (W - 0.45), 3.6, 0.1);
-    pivot.add(ring);
     g.add(pivot);
     return { pivot, side };
   });
@@ -399,10 +509,30 @@ const door = (() => {
     const x = Math.cos(a) * r, y = Math.sin(a) * r;
     if (i) starShape.lineTo(x, y); else starShape.moveTo(x, y);
   }
-  const topStar = new THREE.Mesh(
-    new THREE.ExtrudeGeometry(starShape, { depth: 0.28, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2 }),
-    new THREE.MeshStandardMaterial({ color: '#f2c879', metalness: 1, roughness: 0.18, emissive: '#ffb347', emissiveIntensity: 0.55 }),
-  );
+  const starPts = starShape.getPoints();
+  const inStar = (x, y) => {                       // nokta yıldızın içinde mi (çokgen testi)
+    const pts = starPts;
+    let inside = false;
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+      const [xi, yi, xj, yj] = [pts[i].x, pts[i].y, pts[j].x, pts[j].y];
+      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  const topStar = PARTICLE_STARS
+    ? cloud(N(3000, 1700), () => {
+      if (Math.random() < 0.45) {                    // kenarlar yoğun
+        starShape.getPointAt(Math.random(), tmpP);
+        return [tmpP.x + gauss() * 0.012, tmpP.y + gauss() * 0.012, gauss() * 0.04];
+      }
+      let x, y;
+      do { x = (Math.random() * 2 - 1) * 1.55; y = (Math.random() * 2 - 1) * 1.55; } while (!inStar(x, y));
+      return [x, y, gauss() * 0.06];
+    })
+    : new THREE.Mesh(
+      new THREE.ExtrudeGeometry(starShape, { depth: 0.28, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2 }),
+      new THREE.MeshStandardMaterial({ color: '#f2c879', metalness: 1, roughness: 0.18, emissive: '#ffb347', emissiveIntensity: 0.55 }),
+    );
   topStar.position.set(0, H0 + OAH + 2.1, -0.1);
   const topGlow = glowSprite(new THREE.Color('#ffd27a'), 11, 0.55);
   topGlow.position.copy(topStar.position);
@@ -464,22 +594,25 @@ scene.add(keyLight);
 const gates = gatePoints.map((p, k) => {
   const color = new THREE.Color(COLORS[k]);
   const mat = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.25, depthWrite: false });
+  // Yıldız noktalarından kapı: halka ve sekiz köşeli yıldız, kapının rengi + galaksi renkleri
+  const pmat = PARTICLE_STARS ? pointsMaterial(small ? 0.42 : 0.36, 0.7) : null;
   const g = new THREE.Group();
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.022, 8, 180), mat);
-  const star = starLines(2.3, 0.03, mat);
+  const ring = PARTICLE_STARS ? ringParticles(3.4, color, small ? 520 : 900, pmat) : new THREE.Mesh(new THREE.TorusGeometry(3.4, 0.022, 8, 180), mat);
+  const star = PARTICLE_STARS ? starParticles(2.3, color, small ? 700 : 1200, pmat) : starLines(2.3, 0.03, mat);
   const halo = glowSprite(color, 9, 0.12);
   g.add(ring, star, halo);
   g.position.copy(p);
   g.lookAt(p.clone().add(path.getTangentAt(gateU[k])));
   scene.add(g);
-  return { g, mat, star, ring, halo };
+  return { g, mat, pmat, star, ring, halo };
 });
 
 /* ---------- Galaksinin merkezindeki büyük yıldız ---------- */
 const finalMat = new THREE.MeshBasicMaterial({ color: '#e8bd6e', transparent: true, opacity: 0.95 });
 const finalGroup = new THREE.Group();
-const bigStar = starLines(7, 0.07, finalMat);
-const innerStar = starLines(4.2, 0.05, finalMat);
+const finalPts = PARTICLE_STARS ? pointsMaterial(small ? 0.8 : 0.7, 0.55) : null;
+const bigStar = PARTICLE_STARS ? starParticles(7, new THREE.Color('#e8bd6e'), small ? 2200 : 3600, finalPts, 0.025) : starLines(7, 0.07, finalMat);
+const innerStar = PARTICLE_STARS ? starParticles(4.2, new THREE.Color('#ffe3a6'), small ? 1300 : 2200, finalPts, 0.025) : starLines(4.2, 0.05, finalMat);
 innerStar.rotation.z = Math.PI / 8;
 const core = glowSprite(new THREE.Color('#ffe3a6'), 17, 0.4);
 finalGroup.add(bigStar, innerStar, core);
@@ -677,7 +810,8 @@ function frame(t) {
     gates.forEach((g, i) => {
       const act = ease(clamp((uNow - (gateU[i] - 0.06)) / 0.05));
       const near = clamp((camera.position.distanceTo(g.g.position) - 3) / 9);
-      g.mat.opacity = (0.18 + 0.82 * act) * (0.35 + 0.65 * near);
+      const gateAlpha = (0.18 + 0.82 * act) * (0.35 + 0.65 * near);
+      if (g.pmat) g.pmat.uniforms.uAlpha.value = gateAlpha; else g.mat.opacity = gateAlpha;
       g.halo.material.opacity = (0.06 + 0.24 * act) * near;
       g.g.scale.setScalar(1 + 0.2 * act);
       if (!calm) { g.star.rotation.z += 0.0015 + act * 0.008; g.ring.rotation.z -= 0.0008; }
@@ -698,6 +832,7 @@ function frame(t) {
     // Geri çekilirken büyük yıldız ekranı çizgilerle kaplamasın: hızla söner, yerini galaksi alır
     const fadeStar = 1 - clamp(orbitNow * 3);
     finalMat.opacity = 0.95 * fadeStar;
+    if (finalPts) finalPts.uniforms.uAlpha.value = fadeStar;
     core.material.opacity = (0.22 + 0.3 * f) * (1 - clamp(orbitNow * 2));
     bigStar.visible = innerStar.visible = fadeStar > 0.01;
     finalMat.color.copy(goldA).lerp(goldB, light);
