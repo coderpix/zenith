@@ -680,7 +680,7 @@ const map = (() => {
   const legs = [[STOPS[0], new THREE.Vector3(60, -6, -20).add(FINAL), new THREE.Vector3(115, 18, -60).add(FINAL), STOPS[1]],
     [STOPS[1], new THREE.Vector3(150, 40, -160).add(FINAL), new THREE.Vector3(80, 14, -210).add(FINAL), STOPS[2]]].map((pts) => {
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geo = new THREE.TubeGeometry(curve, 400, 0.5, 6, false);
+    const geo = new THREE.TubeGeometry(curve, 400, 0.16, 6, false);   // ilk izle aynı kalınlık
     geo.setDrawRange(0, 0);
     const mesh = new THREE.Mesh(geo, lineMat);
     scene.add(mesh);
@@ -1104,7 +1104,7 @@ function frame(t) {
     journey.dots.forEach((d) => { d.material.opacity = mapA * 0.85; });
     // Yolun devamı: iz ayak ayak uzar, vardığı durak yanar; henüz varılmayan durak sönük görünür
     // İlk yolculuktaki gibi: kapılardan geçerken iz görünmez, kamera yükselip uzaklaşınca belirir
-    map.lineMat.opacity = mapA * 0.8 * Math.pow(1 - fly, 3);
+    map.lineMat.opacity = mapA * 0.75 * Math.pow(1 - fly, 3);
     // İz, geçilen yol kadar çizilir
     map.legs.forEach((leg, i) => {
       const reach = legNow[i];
