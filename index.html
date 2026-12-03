@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Zenith | Kapı</title>
+  <title>Zenith | Yolun Haritası</title>
   <meta name="description" content="Adında ve doğduğun günde henüz okumadığın bir harita var. Zenith: on haneden geçen, tasavvuf temelli bir kendini tanıma yolculuğu.">
   <meta name="theme-color" content="#04060b">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,8 +43,7 @@
     <nav>
       <a href="#kapi" data-roll="Kapı">Kapı</a>
       <a href="#kapilar" data-roll="Yolculuk">Yolculuk</a>
-      <a href="#akis" data-roll="Süreç">Süreç</a>
-      <a href="#calismalar" data-roll="Çalışmalar">Çalışmalar</a>
+      <a href="#harita" data-roll="Harita">Harita</a>
       <a href="#ilkeler" data-roll="İlkeler">İlkeler</a>
     </nav>
   </header>
@@ -133,30 +132,60 @@
       </div>
     </section>
 
-    <section class="flow" id="akis">
-      <p class="eyebrow">Süreç</p>
-      <h2 class="split-me">Yolculuğun <em>akışı.</em></h2>
-      <div class="flow-track">
-        <svg class="flow-line" viewBox="0 0 1000 40" preserveAspectRatio="none" aria-hidden="true"><path id="flowPath" pathLength="1" d="M0 20 C 250 -10, 400 50, 500 20 S 800 -10, 1000 20"/></svg>
-        <ol class="flow-steps">
-          <li><span>I</span><h3>Fark Ediş</h3><p>Karakterine dair kısa ve öz bir okuma. Üzerinde düşüneceğin ilk ayna.</p></li>
-          <li><span>II</span><h3>Derinleşme</h3><p>Aynı başlığın ayrıntılı analizi: güçlü yönlerin, zorlandığın alanlar ve kendine soracağın sorular.</p></li>
-          <li><span>III</span><h3>Birebir Görüşme</h3><p>Rehberle sana özel bir görüşme. Soruların ve yolculuğun üzerine birlikte çalışılır.</p></li>
-        </ol>
+    <!-- Yolun haritası: galaksinin merkezinden iki yeni durağa uzanan iz -->
+    <section class="map-sec" id="harita">
+      <div class="copy">
+        <p class="eyebrow">Yolun haritası</p>
+        <h2 class="split-me">Bir kapı, <em>üç durak.</em></h2>
+        <p>Kapıdan girdin, on haneden geçip merkeze vardın. Yukarıdan bakınca yolun burada bitmediği görünür: iz, iki durağa daha uzanıyor.</p>
       </div>
-      <p class="small">Her aşama kendi içinde tamamdır. Başvuru ve ödeme adımları yakında açılacak.</p>
     </section>
 
-    <section class="works" id="calismalar">
-      <p class="eyebrow">Çalışmalarımız</p>
-      <h2 class="split-me">Tasavvuf temelli, <em>manevi değerlerle.</em></h2>
-      <ul class="cards">
-        <li><h3>Bioenerji ve Dua Çalışmaları</h3><p>Beden ve ruh hâlinde biriken ağırlıkları fark etmek ve dengeye gelmek için dua eşliğinde yapılan manevi destek çalışmaları.</p></li>
-        <li><h3>Bilinçaltı Kayıtlarını Dönüştürme</h3><p>EFT ve NLP gibi tekniklerle, aileden aktarılan inanç kalıplarını ve geçmiş deneyimlerin bıraktığı izleri fark etmeye ve dönüştürmeye yönelik çalışmalar.</p></li>
-        <li><h3>Tasavvuf Temeli</h3><p>Tüm çalışmalar tasavvuf temellidir ve manevi değerlerimiz gözetilerek uygulanır.</p></li>
-        <li><h3>Yolculuğa Rehberlik</h3><p>Süreç boyunca kişinin tekâmülünü anlaması ve yolculuğunun kolaylaşması için rehberlik edilir.</p></li>
-      </ul>
-      <p class="small">Bu çalışmalar tıbbi veya psikolojik tanı ve tedavinin yerine geçmez.</p>
+    <section class="stop" id="durak1" data-stop="0">
+      <div class="copy">
+        <p class="eyebrow">I. Durak · Fark Ediş <span class="stop-tag open">Açık</span></p>
+        <h2 class="split-me">Kendini <em>tanı.</em></h2>
+        <p>Zenith'in mizaç analiziyle başlayan ilk durak. Adın ve doğum tarihinle çizilen on hane, üzerinde düşüneceğin bir ayna olur.</p>
+        <ol class="stop-list">
+          <li><h3>Mizaç analizi</h3><p>Karakterine dair kısa ve öz bir okuma; üzerinde düşüneceğin ilk ayna.</p></li>
+          <li><h3>Ayrıntılı analiz</h3><p>Aynı hanelerin derin okuması: güçlü yönlerin, zorlandığın alanlar ve kendine soracağın sorular.</p></li>
+          <li><h3>Birebir görüşme</h3><p>Rehberle sana özel bir görüşme. Yolun bir sonraki durağa uzanıp uzanmayacağı burada birlikte konuşulur.</p></li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="stop" id="durak2" data-stop="1">
+      <div class="copy">
+        <p class="eyebrow">II. Durak · Dönüşüm <span class="stop-tag">Yakında</span></p>
+        <h2 class="split-me">Fark ettiğini <em>dönüştür.</em></h2>
+        <p>Fark etmek ilk adım; yol, fark edileni değiştirmekle sürer. Bu durağa üç kapıdan geçilerek varılır: tasavvuf temelli, dua eşliğinde yapılan manevi destek çalışmaları.</p>
+      </div>
+    </section>
+    <section class="gate mgate" data-leg="0" data-k="0"><article><p class="gate-num">II·1</p><h3>Bioenerji ve dua</h3><p>Beden ve ruh hâlinde biriken ağırlıkları fark edip dengeye gelmek için dua eşliğinde yapılan çalışmalar. Taşıdığını sandığın yükün ne kadarı gerçekten senin?</p></article></section>
+    <section class="gate mgate" data-leg="0" data-k="1"><article><p class="gate-num">II·2</p><h3>Bilinçaltı kayıtları</h3><p>EFT ve NLP gibi tekniklerle aileden aktarılan inanç kalıplarını ve geçmişin izlerini fark etmeye ve dönüştürmeye yönelik çalışmalar.</p></article></section>
+    <section class="gate mgate" data-leg="0" data-k="2"><article><p class="gate-num">II·3</p><h3>Tek seans ya da süreç</h3><p>İhtiyaca göre tek bir görüşme ya da birkaç seanslık, planlı bir yolculuk. Hangisinin sana uygun olduğu birlikte konuşulur.</p></article></section>
+    <section class="stop-end" data-leg="0">
+      <div class="copy">
+        <p class="eyebrow">II. Durak · Dönüşüm <span class="stop-tag">Yakında</span></p>
+        <p>Her çalışmadan önce ön görüşme yapılır; yöntem ve sınırlar açıkça konuşulur. Bu çalışmalar tıbbi veya psikolojik tanı ve tedavinin yerine geçmez.</p>
+      </div>
+    </section>
+
+    <section class="stop" id="durak3" data-stop="2">
+      <div class="copy">
+        <p class="eyebrow">III. Durak · Tekâmül <span class="stop-tag">Yakında</span></p>
+        <h2 class="split-me">Yolda <em>yalnız değilsin.</em></h2>
+        <p>Yolculuk bir varış değil, bir yürüyüş. Son durağa da üç kapıdan geçilir: yol; rehberlik, topluluk ve eğitimle sürer.</p>
+      </div>
+    </section>
+    <section class="gate mgate" data-leg="1" data-k="0"><article><p class="gate-num">III·1</p><h3>Rehberlik</h3><p>Tekâmülünü anlaman ve yolunun kolaylaşması için süreç boyunca eşlik. Yolu tek başına yürümek zorunda mısın?</p></article></section>
+    <section class="gate mgate" data-leg="1" data-k="1"><article><p class="gate-num">III·2</p><h3>Grup buluşmaları</h3><p>Aynı yolda yürüyenlerle atölyeler ve sohbetler. Başkasının hikâyesinde kendi yolunu görmek.</p></article></section>
+    <section class="gate mgate" data-leg="1" data-k="2"><article><p class="gate-num">III·3</p><h3>Eğitimler</h3><p>Bu yolu öğrenmek ve başkalarına eşlik etmek isteyenler için programlar.</p></article></section>
+    <section class="stop-end" data-leg="1">
+      <div class="copy">
+        <p class="eyebrow">III. Durak · Tekâmül <span class="stop-tag">Yakında</span></p>
+        <p>Takımyıldızın her yıldızı, aynı yolda yürüyen biri. Yol burada bitmez; birlikte sürer.</p>
+      </div>
     </section>
 
     <section class="rules" id="ilkeler">

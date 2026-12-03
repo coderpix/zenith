@@ -670,6 +670,126 @@ const journey = (() => {
   return { lineMat, dots };
 })();
 
+/* ---------- Yolun devamı: merkezden iki durağa uzanan iz ----------
+   II. Durak (Dönüşüm): dönen bir bulutsu girdabı. III. Durak (Tekâmül): birbirine bağlanan
+   yıldızlardan bir takımyıldız; aynı yolda yürüyenler. İz, kaydırdıkça durağa doğru uzar. */
+const STOPS = [FINAL.clone(), FINAL.clone().add(new THREE.Vector3(140, 12, -90)), FINAL.clone().add(new THREE.Vector3(30, 26, -220))];
+const map = (() => {
+  const lineMat = new THREE.MeshBasicMaterial({ color: '#e8bd6e', transparent: true, opacity: 0, depthWrite: false, fog: false });
+  // İki parça iz: merkez → II. durak, II → III. Her parça kendi ilerlemesiyle çizilir
+  const legs = [[STOPS[0], new THREE.Vector3(60, -6, -20).add(FINAL), new THREE.Vector3(115, 18, -60).add(FINAL), STOPS[1]],
+    [STOPS[1], new THREE.Vector3(150, 40, -160).add(FINAL), new THREE.Vector3(80, 14, -210).add(FINAL), STOPS[2]]].map((pts) => {
+    const curve = new THREE.CatmullRomCurve3(pts);
+    const geo = new THREE.TubeGeometry(curve, 400, 0.5, 6, false);
+    geo.setDrawRange(0, 0);
+    const mesh = new THREE.Mesh(geo, lineMat);
+    scene.add(mesh);
+    return { geo, total: geo.index.count, curve, len: curve.getLength() };
+  });
+
+  // II. Durak: girdap bulutsu (turkuaz → mor → altın)
+  const n2 = small ? 2600 : 5200;
+  const pos2 = new Float32Array(n2 * 3), col2 = new Float32Array(n2 * 3), sc2 = new Float32Array(n2);
+  const cA = new THREE.Color('#3fc9f5'), cB = new THREE.Color('#b06bff'), cC = new THREE.Color('#ffd08a'), c = new THREE.Color();
+  for (let i = 0; i < n2; i++) {
+    const r = Math.pow(Math.random(), 0.7) * 26, a = r * 0.22 + (i % 3) * (Math.PI * 2 / 3) + gauss() * 0.35;
+    pos2.set([Math.cos(a) * r, gauss() * (2 + r * 0.08), Math.sin(a) * r], i * 3);
+    c.copy(cC).lerp(cA, clamp(r / 12)).lerp(cB, clamp((r - 12) / 14));
+    col2.set([c.r, c.g, c.b], i * 3);
+    sc2[i] = 0.7 + Math.random() * 1.4;
+  }
+  const mat2 = pointsMaterial(small ? 1.3 : 0.9, 0.3);
+  const vortex = pointCloud(pos2, col2, sc2, mat2);
+  const g2 = new THREE.Group();
+  g2.add(vortex);
+  const glow2 = glowSprite(new THREE.Color('#6fd6ff'), 60, 0, false);
+  g2.add(glow2);
+  g2.position.copy(STOPS[1]);
+  g2.rotation.set(0.9, 0, -0.3);
+  scene.add(g2);
+
+  // III. Durak: takımyıldız. Halka üzerinde yıldızlar, birbirine ince ışık çizgileriyle bağlı
+  const g3 = new THREE.Group();
+  const K = 9, ringR = 22, nodes = [];
+  for (let k = 0; k < K; k++) {
+    const a = (k / K) * Math.PI * 2;
+    const p = new THREE.Vector3(Math.cos(a) * ringR * (0.85 + 0.3 * Math.random()), Math.sin(a) * ringR * (0.85 + 0.3 * Math.random()), gauss() * 3);
+    nodes.push(p);
+    const s = glowSprite(new THREE.Color(COLORS[k % 7]), 5, 0, false);
+    s.position.copy(p);
+    g3.add(s);
+  }
+  const linkPts = [];
+  for (let k = 0; k < K; k++) {
+    linkPts.push(nodes[k], nodes[(k + 1) % K]);           // halka
+    if (k % 3 === 0) linkPts.push(nodes[k], new THREE.Vector3()); // merkeze bağ
+  }
+  const linkMat = new THREE.LineBasicMaterial({ color: '#ffe3a6', transparent: true, opacity: 0, depthWrite: false, fog: false });
+  g3.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(linkPts), linkMat));
+  const mat3 = pointsMaterial(small ? 0.8 : 0.7, 0.4);
+  const star3 = starParticles(6, new THREE.Color('#e8bd6e'), small ? 1400 : 2400, mat3, 0.025);
+  g3.add(star3);
+  const n3 = small ? 1200 : 2400;                         // çevresinde seyrek toz
+  const pos3 = new Float32Array(n3 * 3), col3 = new Float32Array(n3 * 3), sc3 = new Float32Array(n3);
+  for (let i = 0; i < n3; i++) {
+    const a = Math.random() * Math.PI * 2, r = ringR * (0.4 + Math.random() * 1.2);
+    pos3.set([Math.cos(a) * r, Math.sin(a) * r, gauss() * 4], i * 3);
+    c.set(Math.random() < 0.5 ? '#ffe3a6' : '#9fb0ff');
+    col3.set([c.r, c.g, c.b], i * 3);
+    sc3[i] = 0.5 + Math.random();
+  }
+  g3.add(pointCloud(pos3, col3, sc3, mat3));
+  const glow3 = glowSprite(new THREE.Color('#ffd27a'), 50, 0, false);
+  g3.add(glow3);
+  g3.position.copy(STOPS[2]);
+  scene.add(g3);
+
+  return { lineMat, legs, mat2, glow2, mat3, glow3, linkMat, g2, g3, sprites3: g3.children.filter((o) => o.isSprite && o !== glow3) };
+})();
+
+/* ---------- Durak kapıları: II ve III. durağa giden izin üzerinde üçer kapı ----------
+   On hane kapısından ayrı dursunlar diye biçimleri farklı: II. durakta iç içe dönen iki halka
+   (turkuaz/mor, girdabın dili), III. durakta halkaya bağlı altı yıldız (takımyıldızın dili). */
+const MG_T = [0.3, 0.52, 0.74], FLY_UP = 4;   // kamera izin 4 birim üstünden uçar; kapılar da o hizada, iz kapının altından geçer
+const MG_COL = [['#3fc9f5', '#6fd6ff', '#8fb8ff'], ['#ffd27a', '#e8bd6e', '#ffe3a6']];
+const mgates = map.legs.flatMap((leg, li) => MG_T.map((tt, k) => {
+  const color = new THREE.Color(MG_COL[li][k]);
+  const pmat = pointsMaterial(small ? 0.5 : 0.42, 0.7);
+  const g = new THREE.Group();
+  const outer = ringParticles(4.4, color, small ? 600 : 1000, pmat);
+  const spin = new THREE.Group();
+  const lines = [];
+  if (li === 0) {
+    const inner = ringParticles(3.1, new THREE.Color('#b06bff'), small ? 420 : 700, pmat);
+    inner.rotation.x = 0.55;
+    const inner2 = ringParticles(3.1, new THREE.Color('#6fd6ff'), small ? 420 : 700, pmat);
+    inner2.rotation.y = 0.55;
+    spin.add(inner, inner2);
+  } else {
+    const pts = [];
+    for (let j = 0; j < 6; j++) {
+      const a = (j / 6) * Math.PI * 2 + Math.PI / 2;
+      const p = new THREE.Vector3(Math.cos(a) * 4.4, Math.sin(a) * 4.4, 0);
+      pts.push(p);
+      const s = glowSprite(new THREE.Color(COLORS[(j + k * 2) % 7]), 1.6, 0, false);
+      s.position.copy(p);
+      spin.add(s);
+      lines.push(s.material);
+    }
+    const hexPts = [];
+    for (let j = 0; j < 6; j++) hexPts.push(pts[j], pts[(j + 2) % 6]);   // iki üçgen: altı köşeli yıldız
+    const lm = new THREE.LineBasicMaterial({ color: '#ffe3a6', transparent: true, opacity: 0, depthWrite: false, fog: false });
+    spin.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(hexPts), lm));
+    lines.push(lm);
+  }
+  const halo = glowSprite(color, 11, 0, false);
+  g.add(outer, spin, halo);
+  g.position.copy(leg.curve.getPointAt(tt)); g.position.y += FLY_UP;
+  g.lookAt(g.position.clone().add(leg.curve.getTangentAt(tt)));
+  scene.add(g);
+  return { g, pmat, spin, halo, extra: lines, li, t: tt, k };
+}));
+
 /* ---------- Görüntü işleme ---------- */
 let composer = null, bloom = null;
 function setupRenderer() {
@@ -699,10 +819,14 @@ function setupRenderer() {
 }
 
 /* ================= Kaydırma ↔ yolculuk ================= */
-const gateSections = $$('.gate');
+const gateSections = $$('.gate:not(.mgate)');
+const textGates = $$('.gate');                 // yazı efekti hepsine: on hane + durak kapıları
+const mgSecs = $$('.mgate'), stopEnds = $$('.stop-end');
+mgSecs.forEach((el) => el.style.setProperty('--gate', MG_COL[+el.dataset.leg][+el.dataset.k]));
 gateSections.forEach((el) => el.style.setProperty('--gate', COLORS[+el.dataset.gate]));
-const doorSec = $('#kapi'), keySec = $('#anahtar'), openSec = $('#acilis'), intro = $('#kapilar'), arrive = $('#varis'), flow = $('#akis'), edu = $('#calismalar');
-let anchors = [], openFrom = 0, openTo = 1, orbitFrom = 1, orbitTo = 2;
+const doorSec = $('#kapi'), keySec = $('#anahtar'), openSec = $('#acilis'), intro = $('#kapilar'), arrive = $('#varis'), mapSec = $('#harita');
+const stopSecs = $$('.stop');
+let anchors = [], openFrom = 0, openTo = 1, orbitFrom = 1, orbitTo = 2, stopS = [0, 1, 2], legA = [[], []];
 function measure() {
   const vh = innerHeight;
   const center = (el) => el.offsetTop + el.offsetHeight / 2 - vh / 2;
@@ -721,7 +845,25 @@ function measure() {
   anchors.push({ s: center(arrive), u: 1 });
   // Varıştan sonra kamera galaksinin üstüne yükselir; sayfanın sonuna kadar sürer
   orbitFrom = center(arrive) + vh * 0.25;
-  orbitTo = Math.max(orbitFrom + vh, document.documentElement.scrollHeight - vh);
+  // Yükseliş I. durakta tamamlanır; sonra kamera haritada II ve III. duraklara gider
+  stopS = stopSecs.map(center);
+  orbitTo = Math.max(orbitFrom + vh, stopS[0]);
+  // Durak kapıları: durağın tanıtımında iz başlar, her kapı yazısında kamera kapının biraz önünde
+  // durur, varış yazısında bir sonraki durağa ulaşılır
+  legA = [0, 1].map((i) => [
+    { s: stopS[i + 1], f: 0 },
+    ...mgSecs.filter((el) => +el.dataset.leg === i).map((el) => ({ s: center(el), f: MG_T[+el.dataset.k] - 13 / map.legs[i].len })),
+    { s: center(stopEnds[i]), f: 1 },
+  ]);
+}
+function legF(i, s) {
+  const A = legA[i];
+  if (!A.length || s <= A[0].s) return 0;
+  for (let j = 1; j < A.length; j++) {
+    const a = A[j - 1], b = A[j];
+    if (s <= b.s) return lerp(a.f, b.f, ease(clamp((s - a.s) / Math.max(1, b.s - a.s))));
+  }
+  return 1;
 }
 function mapU(s) {
   if (s <= anchors[0].s) return anchors[0].u;
@@ -737,9 +879,15 @@ const marks = [
   { el: $('#giris'), num: '00', name: 'Giriş' }, { el: doorSec, num: '✦', name: 'Kapı' }, { el: keySec, num: '✦', name: 'Anahtar' }, { el: openSec, num: '✦', name: 'Eşik' },
   { el: intro, num: '00', name: 'Yolculuk' },
   ...gateSections.map((el) => ({ el, num: el.querySelector('.gate-num').textContent, name: el.querySelector('h3').textContent })),
-  { el: arrive, num: '∞', name: 'Varış' }, { el: flow, num: 'I–III', name: 'Süreç' },
-  { el: edu, num: '✦', name: 'Çalışmalar' }, { el: $('#ilkeler'), num: '✦', name: 'İlkeler' },
+  { el: arrive, num: '∞', name: 'Varış' }, { el: mapSec, num: '✦', name: 'Harita' },
+  { el: stopSecs[0], num: 'I', name: 'Fark Ediş' }, { el: stopSecs[1], num: 'II', name: 'Dönüşüm' },
+  ...mgSecs.filter((el) => el.dataset.leg === '0').map((el) => ({ el, num: el.querySelector('.gate-num').textContent, name: el.querySelector('h3').textContent })),
+  { el: stopEnds[0], num: 'II', name: 'Dönüşüm' },
+  { el: stopSecs[2], num: 'III', name: 'Tekâmül' },
+  ...mgSecs.filter((el) => el.dataset.leg === '1').map((el) => ({ el, num: el.querySelector('.gate-num').textContent, name: el.querySelector('h3').textContent })),
+  { el: stopEnds[1], num: 'III', name: 'Tekâmül' }, { el: $('#ilkeler'), num: '✦', name: 'İlkeler' },
 ];
+marks.sort((a, b) => a.el.offsetTop - b.el.offsetTop);
 let lastMark = null;
 function hud(s) {
   const vh = innerHeight;
@@ -758,17 +906,13 @@ function hud(s) {
 
 function sections() {
   const vh = innerHeight;
-  for (const el of gateSections) {
+  for (const el of textGates) {
     const art = el.firstElementChild;
     const r = art.getBoundingClientRect();
     const d = (r.top + r.height / 2 - vh * 0.5) / vh;
     art.style.opacity = clamp(1.25 - Math.abs(d) * 2.2).toFixed(3);
     if (!calm) art.style.transform = `translateY(${(d * -40).toFixed(1)}px)`;
   }
-  const fr = flow.getBoundingClientRect();
-  const fp = clamp((vh * 0.8 - fr.top) / (fr.height * 0.55));
-  $('#flowPath').style.strokeDashoffset = (1 - fp).toFixed(4);
-  $$('.flow-steps li').forEach((li, i) => li.classList.toggle('on', fp > i / 3 + 0.06));
 }
 
 /* ================= Anahtar formu ================= */
@@ -859,7 +1003,8 @@ addEventListener('click', (e) => {
 }, true);
 
 /* ================= Ana döngü ================= */
-let uNow = 0, light = 0, openNow = 0, orbitNow = 0, last = performance.now();
+let uNow = 0, light = 0, openNow = 0, orbitNow = 0, legNow = [0, 0], last = performance.now();
+const mapC = new THREE.Vector3(), flyPos = new THREE.Vector3(), flyLook = new THREE.Vector3();
 const orbitPos = new THREE.Vector3();
 const camPos = new THREE.Vector3(), look = new THREE.Vector3(), tmpV = new THREE.Vector3();
 const goldA = new THREE.Color('#e8bd6e'), goldB = new THREE.Color('#8a6118');
@@ -875,6 +1020,18 @@ function frame(t) {
   openNow = calm ? O : openNow + (O - openNow) * k;
   const P = ease(clamp((s - orbitFrom) / Math.max(1, orbitTo - orbitFrom)));
   orbitNow = calm ? P : orbitNow + (P - orbitNow) * (1 - Math.exp(-dt / 220));
+  // Haritada yolculuk: I → II → III. durak; her ayak kendi kaydırma aralığında ilerler
+  for (let i = 0; i < 2; i++) {
+    const L = legF(i, s);
+    legNow[i] = calm ? L : legNow[i] + (L - legNow[i]) * (1 - Math.exp(-dt / 260));
+  }
+  // Uçuş ağırlığı: ayak başlayınca kamera yukarıdan ize iner, kapılardan geçer, durağa yaklaşınca
+  // yeniden yükselip durağı yukarıdan görür
+  let fly = 0, flyLeg = 0;
+  for (let i = 0; i < 2; i++) {
+    const w = smooth(0, 0.16, legNow[i]) * (1 - smooth(0.82, 1, legNow[i]));
+    if (w > fly) { fly = w; flyLeg = i; }
+  }
 
   if (renderer) {
     pointUniforms.uTime.value = t * 0.001;
@@ -890,16 +1047,32 @@ function frame(t) {
     if (uNow > 0.9) look.lerp(FINAL, ease((uNow - 0.9) / 0.1));
     // Varıştan sonra: galaksinin merkezinden geri çekilip yukarıdan bütün galaksiyi görecek açıya yüksel
     if (orbitNow > 0.0001) {
+      // Bakılan merkez haritada durak durak ilerler: galaksi → II. durak → III. durak
+      mapC.copy(STOPS[0]).lerp(STOPS[1], legNow[0]).lerp(STOPS[2], legNow[1]);
+      const away = Math.max(legNow[0], legNow[1]);
       // Dikey ekranda (telefon) daha yakında dur: galaksi ekranı doldursun, uzakta minik kalmasın
-      const r = lerp(34, camera.aspect < 1 ? 88 : 178, orbitNow), th = lerp(0, camera.aspect < 1 ? 0.7 : 0.78, orbitNow);
-      const ph = lerp(0, 0.6, orbitNow) + (calm ? 0 : t * 0.000015 * orbitNow);
-      orbitPos.set(Math.sin(ph) * Math.cos(th) * r, Math.sin(th) * r, Math.cos(ph) * Math.cos(th) * r).add(FINAL);
+      // Telefonda duraklarda biraz daha geride dur: takımyıldızın yıldızlarına çarpar gibi yaklaşma
+      const rFar = camera.aspect < 1 ? 88 : 178, rStop = camera.aspect < 1 ? 86 : 96;
+      const r = lerp(lerp(34, rFar, orbitNow), rStop, away);
+      const th = lerp(0, camera.aspect < 1 ? 0.7 : 0.78, orbitNow) - 0.25 * away;
+      const ph = lerp(0, 0.6, orbitNow) + 0.5 * away + (calm ? 0 : t * 0.000015 * orbitNow);
+      orbitPos.set(Math.sin(ph) * Math.cos(th) * r, Math.sin(th) * r, Math.cos(ph) * Math.cos(th) * r).add(mapC);
       camPos.copy(orbitPos);
-      look.lerp(FINAL, clamp(orbitNow * 4));
+      look.lerp(mapC, clamp(orbitNow * 4));
+      if (fly > 0.0001) {
+        // İzin biraz üstünden uç: iz ayağın altında akar, kapı halkalarının içinden geçilir
+        const leg = map.legs[flyLeg], f = legNow[flyLeg];
+        leg.curve.getPointAt(clamp(f), flyPos); flyPos.y += FLY_UP;
+        leg.curve.getPointAt(clamp(f + 24 / leg.len), flyLook); flyLook.y += FLY_UP - 0.8;
+        camPos.lerp(flyPos, fly);
+        look.lerp(flyLook, fly);
+      }
     }
     camera.position.copy(camPos);
-    if (!calm) camera.position.add(tmpV.set(pmx * (0.8 + orbitNow * 6), -pmy * (0.5 + orbitNow * 4), 0));
+    const sway = 1 - 0.85 * fly;
+    if (!calm) camera.position.add(tmpV.set(pmx * (0.8 + orbitNow * 6 * sway), -pmy * (0.5 + orbitNow * 4 * sway), 0));
     camera.lookAt(look);
+    sky.position.copy(camera.position);   // uzak gökyüzü kamerayla gelir: haritada uzaklaşınca kenarına varılmaz
     if (!calm) camera.rotateZ(Math.sin(uNow * Math.PI * 3) * 0.04 * (1 - orbitNow));
 
     // Kapı: süzülür, kanatlar açılır, içeriden ışık taşar
@@ -929,6 +1102,33 @@ function frame(t) {
     const mapA = ease(clamp((orbitNow - 0.12) / 0.45));
     journey.lineMat.opacity = mapA * 0.75;
     journey.dots.forEach((d) => { d.material.opacity = mapA * 0.85; });
+    // Yolun devamı: iz ayak ayak uzar, vardığı durak yanar; henüz varılmayan durak sönük görünür
+    // İlk yolculuktaki gibi: kapılardan geçerken iz görünmez, kamera yükselip uzaklaşınca belirir
+    map.lineMat.opacity = mapA * 0.8 * Math.pow(1 - fly, 3);
+    // İz, geçilen yol kadar çizilir
+    map.legs.forEach((leg, i) => {
+      const reach = legNow[i];
+      leg.geo.setDrawRange(0, Math.floor(leg.total * reach / 6) * 6);
+    });
+    mgates.forEach((g) => {
+      const f = legNow[g.li];
+      const act = 1 - clamp(Math.abs(f - g.t) / 0.22);
+      const near = clamp((camera.position.distanceTo(g.g.position) - 2.5) / 9);
+      const a = mapA * (0.22 + 0.78 * act) * (0.3 + 0.7 * near);
+      g.pmat.uniforms.uAlpha.value = a;
+      g.halo.material.opacity = mapA * (0.04 + 0.16 * act) * near;
+      g.extra.forEach((m) => { m.opacity = a * (m.isLineBasicMaterial ? 0.55 : 0.95); });
+      g.g.scale.setScalar(1 + 0.18 * act);
+      if (!calm) g.spin.rotation.z += (g.li === 0 ? 0.004 : -0.0015) * (0.4 + act) * dt / 16;
+    });
+    const on2 = clamp(legNow[0] * 1.4), on3 = clamp(legNow[1] * 1.4);
+    map.mat2.uniforms.uAlpha.value = mapA * (0.25 + 0.75 * on2);
+    map.glow2.material.opacity = mapA * (0.03 + 0.12 * on2);
+    map.mat3.uniforms.uAlpha.value = mapA * (0.25 + 0.75 * on3);
+    map.glow3.material.opacity = mapA * (0.03 + 0.12 * on3);
+    map.linkMat.opacity = mapA * 0.6 * on3;
+    map.sprites3.forEach((sp) => { sp.material.opacity = mapA * (0.2 + 0.7 * on3); });
+    if (!calm) { map.g2.rotateY(0.00025 * dt); map.g3.rotation.z += 0.00008 * dt; }
 
     gates.forEach((g, i) => {
       const act = ease(clamp((uNow - (gateU[i] - 0.06)) / 0.05));
