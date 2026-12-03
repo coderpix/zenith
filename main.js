@@ -798,11 +798,13 @@ function applyLock() {
   if (lenis) lenis.resize();
 }
 function unlock(guest) {
-  if (!locked) return;
-  locked = false;
-  sessionStorage.setItem('zenith-kapi', 'acik');
-  applyLock();
-  measure();
+  // Kapı bu sekmede daha önce açıldıysa kilit kısmı atlanır ama eşiğe yine götürülür
+  if (locked) {
+    locked = false;
+    sessionStorage.setItem('zenith-kapi', 'acik');
+    applyLock();
+  }
+  measure();   // yazı tipleri sonradan yüklenince bölüm boyları değişir; hedefi taze ölç
   // Anahtar kabul edildi: kapı açılır, kamera eşiğe ilerler
   const y = openTo + innerHeight * 0.1;
   const go = () => (lenis ? lenis.scrollTo(y, { duration: guest ? 2.6 : 3.2, force: true }) : scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' }));
@@ -955,6 +957,8 @@ setupRenderer();
 applyLock();
 measure();
 addEventListener('resize', () => { setupRenderer(); applyLock(); measure(); });
+// Yazı tipleri yüklenince bölüm boyları değişir: kilit yüksekliğini ve kamera noktalarını yenile
+if (document.fonts) document.fonts.ready.then(() => { applyLock(); measure(); });
 document.fonts?.ready.then(measure);
 addEventListener('load', measure);
 if (renderer) renderer.compile(scene, camera);
