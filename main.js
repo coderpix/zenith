@@ -11,6 +11,7 @@ const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
 const root = document.documentElement;
 const clamp = (v, a = 0, b = 1) => Math.min(b, Math.max(a, v));
+const smooth = (a, b, v) => { const x = clamp((v - a) / (b - a)); return x * x * (3 - 2 * x); };
 const lerp = (a, b, t) => a + (b - a) * t;
 const ease = (t) => t * t * (3 - 2 * t);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -82,12 +83,21 @@ function split(el) {
   el.classList.add('split');
 }
 $$('.split-me').forEach(split);
+// Giriş: "Zenith" harfleri uzayın farklı noktalarından, derinlikten gelip yerine oturur
+root.classList.add('fx');
 for (const c of $$('.hero .mega .c')) {
   c.style.backgroundImage = 'linear-gradient(180deg,#fff8e6 20%,#d9ae62 75%,#8a6118)';
   c.style.webkitBackgroundClip = 'text';
   c.style.backgroundClip = 'text';
+  const a = Math.random() * Math.PI * 2, d = 0.6 + Math.random() * 0.6;
+  c.style.setProperty('--dx', `${(Math.cos(a) * d * 70).toFixed(1)}vw`);
+  c.style.setProperty('--dy', `${(Math.sin(a) * d * 55).toFixed(1)}vh`);
+  c.style.setProperty('--rz', `${(Math.random() * 60 - 30).toFixed(1)}deg`);
 }
 function startReveals() {
+  // Başlangıç (uzakta, görünmez) hâlini önce hesaplat; yoksa tarayıcı geçişi atlayıp yazıyı birden gösterebilir
+  for (const el of $$('.hero > .eyebrow, .hero-lead, .hero-note')) void getComputedStyle(el).opacity;
+  requestAnimationFrame(() => root.classList.add('hero-in'));
   const io = new IntersectionObserver((list) => {
     for (const e of list) {
       if (e.isIntersecting) e.target.classList.add('in');
@@ -158,10 +168,28 @@ function glowTexture() {
   return t;
 }
 const GLOW = glowTexture();
+// Soluk, büyük parıltılar 8 bitlik ara görüntüde basamaklanıp halka halka görünür.
+// Işık katkısı burada hesaplanıp üstüne bir basamaktan küçük gren eklenir; basamaklar dağılır.
+// (SrcAlpha + One toplamalı karışımla aynı sonuç: renk × saydamlık eklenir.)
+function ditherGlow(mat) {
+  mat.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace(/\}\s*$/, `
+      float dn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+      vec3 glowC = gl_FragColor.rgb * gl_FragColor.a;
+      // Parıltının olmadığı yerde gren yok: kara gökyüzü griye dönmesin
+      float glowK = clamp(max(glowC.r, max(glowC.g, glowC.b)) * 255.0, 0.0, 1.0);
+      gl_FragColor = vec4(glowC + (dn - 0.5) * (1.5 / 255.0) * glowK, 1.0);
+    }`);
+  };
+  mat.blending = THREE.CustomBlending;
+  mat.blendSrc = THREE.OneFactor;
+  mat.blendDst = THREE.OneFactor;
+  return mat;
+}
 function glowSprite(color, scale, opacity, fog = true) {
-  const s = new THREE.Sprite(new THREE.SpriteMaterial({
-    map: GLOW, color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, fog,
-  }));
+  const s = new THREE.Sprite(ditherGlow(new THREE.SpriteMaterial({
+    map: GLOW, color, transparent: true, opacity, depthWrite: false, fog,
+  })));
   s.scale.setScalar(scale);
   return s;
 }
@@ -426,17 +454,17 @@ const door = (() => {
   // Arkadan sızan ışık
   // Kapının içindeki ışık: ortası beyaz-altın, kenarlara doğru kehribar; düz beyaz bir yüzey değil
   const lightMat = new THREE.ShaderMaterial({
-    uniforms: { uOpen: { value: 0 }, uTime: { value: 0 }, uC: { value: new THREE.Vector2(0, (H0 + AH) / 2) } },
+    uniforms: { uOpen: { value: 0 }, uTime: { value: 0 }, uFade: { value: 1 }, uC: { value: new THREE.Vector2(0, (H0 + AH) / 2) } },
     vertexShader: 'varying vec2 vP; void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `
-      uniform float uOpen, uTime; uniform vec2 uC; varying vec2 vP;
+      uniform float uOpen, uTime, uFade; uniform vec2 uC; varying vec2 vP;
       void main(){
         vec2 d = (vP - uC) / vec2(3.0, 5.0);
         float r = length(d);
         float core = exp(-r * r * 4.0);
         vec3 col = mix(vec3(1.0, 0.52, 0.16), vec3(1.0, 0.94, 0.8), core);
         float shimmer = 0.9 + 0.1 * sin(uTime * 1.6 + vP.y * 1.2);
-        float a = (0.07 + uOpen * 0.55) * (0.25 + 0.75 * core) * shimmer;
+        float a = (0.07 + uOpen * 0.55) * (0.25 + 0.75 * core) * shimmer * uFade;
         gl_FragColor = vec4(col * a, a);
       }`,
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -882,13 +910,19 @@ function frame(t) {
     door.lightU.uTime.value = t * 0.001;
     door.rayU.uOpen.value = openNow;
     door.rayU.uTime.value = t * 0.001;
-    door.doorGlow.material.opacity = 0.05 + openNow * 0.12;
-    door.doorGlow.scale.setScalar(12 + openNow * 6);
-    door.warm.intensity = 3 + openNow * 9;
-    door.topStar.rotation.z = calm ? 0 : t * 0.0004;
-    door.topGlow.material.opacity = 0.45 + 0.25 * Math.sin(t * 0.002) + openNow * 0.2;
+    // Kamera kapı boşluğundaki ışık yüzeyinin içinden geçer. Yüzeye yaklaştıkça ışık yavaşça
+    // söner, ardındaki galaksi belirir; yoksa ekran bir karede kehribardan simsiyaha döner.
+    const dz = camera.position.z - (door.g.position.z - 0.32);
+    const throughFade = smooth(1.2, 11, dz);
+    door.lightU.uFade.value = throughFade;
     // Kapıdan geçince arkada kalan kapı söner
     const passed = clamp((uNow - doorU) / (14 / PATH_LEN));
+    const leaveFade = 1 - smooth(0, 0.85, passed);
+    door.doorGlow.material.opacity = (0.05 + openNow * 0.12) * throughFade;
+    door.doorGlow.scale.setScalar(12 + openNow * 6);
+    door.warm.intensity = (3 + openNow * 9) * leaveFade;
+    door.topStar.rotation.z = calm ? 0 : t * 0.0004;
+    door.topGlow.material.opacity = (0.45 + 0.25 * Math.sin(t * 0.002) + openNow * 0.2) * leaveFade;
     door.g.visible = passed < 1 || orbitNow > 0.12; // yukarıdan bakınca kapı yolun başında yine görünür
 
     // Yolculuk haritası: geçilen yol altın bir iz, kapı ve on kapı ışık noktaları olarak belirir
@@ -933,9 +967,10 @@ function frame(t) {
     pointUniforms.uFade.value = 1 - light * 0.9;
     if (bloom) {
       // Kapının önünde parıltı eşiği yüksek (metal beyaza boğulmasın), içeride düşük (kapılar ışısın)
-      bloom.threshold = lerp(0.55, 0.12, clamp((uNow - doorU) / (12 / PATH_LEN)));
+      // Geçiş uzun ve yumuşak tutulur; kısa mesafede değişince ekranın parlaklığı birden sıçrar
+      bloom.threshold = lerp(0.55, 0.12, smooth(-4 / PATH_LEN, 26 / PATH_LEN, uNow - doorU));
       // Kapı açılırken parıltıyı kıs: ışığın şekli (huzmeler, iç ışık) seçilebilsin
-      const atDoor = 1 - clamp((uNow - doorU) / (10 / PATH_LEN));
+      const atDoor = 1 - smooth(0, 24 / PATH_LEN, uNow - doorU);
       bloom.strength = lerp(0.95, 0.8, orbitNow) * lerp(1, 0.55, openNow * atDoor);
     }
 
