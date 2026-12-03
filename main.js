@@ -673,7 +673,7 @@ function setupRenderer() {
 /* ================= Kaydırma ↔ yolculuk ================= */
 const gateSections = $$('.gate');
 gateSections.forEach((el) => el.style.setProperty('--gate', COLORS[+el.dataset.gate]));
-const doorSec = $('#kapi'), openSec = $('#acilis'), intro = $('#kapilar'), arrive = $('#varis'), flow = $('#akis'), edu = $('#calismalar');
+const doorSec = $('#kapi'), keySec = $('#anahtar'), openSec = $('#acilis'), intro = $('#kapilar'), arrive = $('#varis'), flow = $('#akis'), edu = $('#calismalar');
 let anchors = [], openFrom = 0, openTo = 1, orbitFrom = 1, orbitTo = 2;
 function measure() {
   const vh = innerHeight;
@@ -684,6 +684,7 @@ function measure() {
   anchors = [
     { s: 0, u: 0 },
     { s: center(doorSec), u: before(16) },
+    { s: center(keySec), u: before(14) },   // anahtar kartı okunurken kapı kadrajda kalır
     { s: openTo, u: before(9) },
     { s: center(intro), u: doorU + 9 / PATH_LEN },
   ];
@@ -705,7 +706,7 @@ function mapU(s) {
 
 /* ================= Alt bilgi şeridi ================= */
 const marks = [
-  { el: $('#giris'), num: '00', name: 'Giriş' }, { el: doorSec, num: '✦', name: 'Kapı' }, { el: openSec, num: '✦', name: 'Eşik' },
+  { el: $('#giris'), num: '00', name: 'Giriş' }, { el: doorSec, num: '✦', name: 'Kapı' }, { el: keySec, num: '✦', name: 'Anahtar' }, { el: openSec, num: '✦', name: 'Eşik' },
   { el: intro, num: '00', name: 'Yolculuk' },
   ...gateSections.map((el) => ({ el, num: el.querySelector('.gate-num').textContent, name: el.querySelector('h3').textContent })),
   { el: arrive, num: '∞', name: 'Varış' }, { el: flow, num: 'I–III', name: 'Süreç' },
@@ -741,6 +742,50 @@ function sections() {
   $('#flowPath').style.strokeDashoffset = (1 - fp).toFixed(4);
   $$('.flow-steps li').forEach((li, i) => li.classList.toggle('on', fp > i / 3 + 0.06));
 }
+
+/* ================= Anahtar formu ================= */
+// Önizleme: bilgiler hiçbir yere gönderilmez, saklanmaz. Yalnızca ad, karşılama yazısı için sayfada kalır.
+const keyForm = $('#keyForm');
+const keyErr = $('#keyError');
+const showBtn = keyForm.querySelector('.key-show');
+showBtn.addEventListener('click', () => {
+  const pw = keyForm.elements.sifre;
+  const open = pw.type === 'password';
+  pw.type = open ? 'text' : 'password';
+  showBtn.textContent = open ? 'Gizle' : 'Göster';
+  showBtn.setAttribute('aria-label', open ? 'Şifreyi gizle' : 'Şifreyi göster');
+});
+const MESSAGES = {
+  ad: 'Adını yazar mısın?', soyad: 'Soyadını yazar mısın?', dogum: 'Doğum tarihini seç.',
+  eposta: 'Geçerli bir e-posta adresi yaz.', sifre: 'Şifre en az 8 karakter olmalı.', kvkk: 'Devam etmek için aydınlatma metnini onaylamalısın.',
+};
+keyForm.addEventListener('input', (e) => e.target.classList.remove('bad'));
+keyForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  let first = null;
+  for (const name of Object.keys(MESSAGES)) {
+    const el = keyForm.elements[name];
+    if (name !== 'kvkk' && el.value.trim() === '' && el.required) el.value = '';
+    // Tarayıcının uzunluk kuralı yalnızca elle yazılan değerde çalışır; şifreyi ayrıca kontrol et
+    const ok = name === 'sifre' ? el.value.length >= 8 : el.checkValidity();
+    el.classList.toggle('bad', !ok && el.type !== 'checkbox');
+    if (!ok && !first) first = el;
+  }
+  if (first) {
+    keyErr.textContent = MESSAGES[first.name];
+    first.focus({ preventScroll: true });
+    return;
+  }
+  keyErr.textContent = '';
+  const name = keyForm.elements.ad.value.trim().split(/\s+/)[0];
+  keyForm.elements.sifre.value = '';               // şifre sayfada bile tutulmaz
+  $('#welcome').textContent = `Hoş geldin, ${name}`;
+  keyForm.classList.add('sent');
+  keyForm.querySelector('.key-submit').textContent = 'Kapı açılıyor…';
+  // Anahtar kabul edildi: kapı açılır, kamera eşiğe ilerler
+  const y = openTo + innerHeight * 0.1;
+  if (lenis) lenis.scrollTo(y, { duration: 3.2 }); else scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' });
+});
 
 /* ================= Ana döngü ================= */
 let uNow = 0, light = 0, openNow = 0, orbitNow = 0, last = performance.now();

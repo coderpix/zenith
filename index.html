@@ -70,8 +70,33 @@
       <p>Uçsuz bucaksız karanlıkta tek bir kapı süzülüyor. Kimine kapalı görünür; fark edene açılır.</p>
     </section>
 
+    <!-- Anahtar: kayıt formu. Hesap sistemi henüz yok; bilgiler hiçbir yere gönderilmez, saklanmaz. -->
+    <section class="key-sec" id="anahtar">
+      <form class="key-card" id="keyForm" novalidate>
+        <p class="eyebrow">Ücretsiz mizaç analizi</p>
+        <h2 class="split-me">Kapının <em>anahtarı</em> sende.</h2>
+        <p class="key-lead">Adını ve doğum tarihini bırak; yolculuğun ve mizaç analizin sana özel başlasın.</p>
+        <div class="key-row">
+          <label>Ad<input name="ad" autocomplete="given-name" placeholder="Adın" required></label>
+          <label>Soyad<input name="soyad" autocomplete="family-name" placeholder="Soyadın" required></label>
+        </div>
+        <label>Doğum tarihi<input name="dogum" type="date" required></label>
+        <label>E-posta<input name="eposta" type="email" autocomplete="email" placeholder="ornek@eposta.com" required></label>
+        <label class="key-pass">Şifre (en az 8 karakter)
+          <input name="sifre" type="password" autocomplete="new-password" minlength="8" placeholder="Şifreni oluştur" required>
+          <button type="button" class="key-show" aria-label="Şifreyi göster">Göster</button>
+        </label>
+        <label class="key-check"><input type="checkbox" name="kvkk" required><span>Aydınlatma metnini okudum; bilgilerimin mizaç analizim için işlenmesini kabul ediyorum.</span></label>
+        <label class="key-check"><input type="checkbox" name="bulten"><span>Zenith yeniliklerinden e-posta ile haberdar olmak istiyorum. İstediğim zaman ayrılabilirim.</span></label>
+        <p class="key-error" id="keyError" role="alert"></p>
+        <button class="key-submit" type="submit">Kapıyı aç</button>
+        <a class="key-guest" href="#acilis">Misafir olarak devam et</a>
+        <p class="key-note">Önizleme: hesap sistemi yakında açılacak. Şu an girdiğin bilgiler hiçbir yere gönderilmez ve saklanmaz.</p>
+      </form>
+    </section>
+
     <section class="door-sec door-open" id="acilis">
-      <p class="eyebrow">Eşik</p>
+      <p class="eyebrow" id="welcome">Eşik</p>
       <h2 class="split-me">Kapı, <em>fark ettiğinde</em> açılır.</h2>
       <p>Kaydırmaya devam et. Eşikten geç.</p>
     </section>
