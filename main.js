@@ -1002,6 +1002,34 @@ addEventListener('click', (e) => {
   if (target && target.offsetTop > keySec.offsetTop + 10) { e.preventDefault(); e.stopPropagation(); knock(); }
 }, true);
 
+/* ---------- Boşluk tuşu: sayfa sayfa sıçramak yerine bir sonraki sahneye sinematik geçiş ----------
+   Space (ve Page Down) bir sonraki bölüme, Shift+Space (ve Page Up) bir öncekine yavaşça kayar.
+   Arka arkaya basılırsa hedef bir sonraki bölüme ilerler. */
+let keyTarget = null, keyTimer = 0;
+addEventListener('keydown', (e) => {
+  if (!lenis || e.ctrlKey || e.metaKey || e.altKey) return;
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || tag === 'button' || e.target.isContentEditable) return;
+  const down = (e.code === 'Space' && !e.shiftKey) || e.code === 'PageDown';
+  const up = (e.code === 'Space' && e.shiftKey) || e.code === 'PageUp';
+  if (!down && !up) return;
+  e.preventDefault();
+  const vh = innerHeight;
+  const from = keyTarget ?? scrollY;
+  const stops = [...new Set([0, ...marks.map((m) => Math.round(m.el.offsetTop + m.el.offsetHeight / 2 - vh / 2))])]
+    .filter((y) => y >= 0).sort((a, b) => a - b);
+  const max = document.documentElement.scrollHeight - vh;
+  let to = down ? stops.find((y) => y > from + 8) ?? max : [...stops].reverse().find((y) => y < from - 8) ?? 0;
+  to = clamp(to, 0, max);
+  if (locked && down && to > keySec.offsetTop + keySec.offsetHeight - vh) { knock(); return; }
+  if (Math.abs(to - scrollY) < 2) return;
+  keyTarget = to;
+  const duration = clamp(Math.abs(to - scrollY) / vh * 1.1, 1.8, 3.4);
+  lenis.scrollTo(to, { duration, easing: (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2) });
+  clearTimeout(keyTimer);
+  keyTimer = setTimeout(() => { keyTarget = null; }, duration * 1000 + 80);
+});
+
 /* ================= Ana döngü ================= */
 let uNow = 0, light = 0, openNow = 0, orbitNow = 0, legNow = [0, 0], last = performance.now();
 const mapC = new THREE.Vector3(), flyPos = new THREE.Vector3(), flyLook = new THREE.Vector3();
