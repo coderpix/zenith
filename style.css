@@ -90,6 +90,7 @@ section p:not(.eyebrow):not(.gate-num){color:var(--muted);max-width:46ch}
 
 .door-sec{min-height:100vh;display:flex;flex-direction:column;justify-content:flex-end;padding:0 var(--pad) 18vh}
 .door-sec h2,.door-sec p{text-shadow:0 0 24px #000,0 0 10px #000b}
+@media (min-width:861px){#kapi h2,#kapi p{max-width:min(30vw,480px)}}
 .door-open{align-items:flex-end;text-align:right}
 .door-open p{margin-left:auto}
 .door-open{min-height:160vh}
@@ -212,6 +213,11 @@ footer{padding-top:clamp(120px,16vw,220px)}
 .key-guest:hover{color:var(--gold)}
 .key-note{font-size:11.5px!important;line-height:1.5;color:#9a8f7a!important;text-align:center}
 .key-card.sent{border-color:#d9ae62aa}
+/* Kilit: anahtar verilene kadar sayfa formda biter */
+html.locked main{overflow:clip}
+html.locked footer{display:none}
+.key-card.knock{animation:keyKnock .9s ease-out}
+@keyframes keyKnock{0%{box-shadow:0 0 0 1px #ffffff08 inset,0 0 0 0 #e8bd6e00}30%{box-shadow:0 0 0 1px #ffffff08 inset,0 0 0 6px #e8bd6e55,0 0 90px -10px #e8a94aaa}100%{box-shadow:0 0 0 1px #ffffff08 inset,0 30px 80px -30px #000,0 0 60px -20px #e8a94a55}}
 @media (max-width:860px){
   .key-sec{justify-content:center;align-items:flex-end;padding:90px 16px 12vh;min-height:110vh}
   .key-card{padding:26px 20px 22px}

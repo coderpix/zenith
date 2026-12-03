@@ -780,12 +780,53 @@ keyForm.addEventListener('submit', (e) => {
   const name = keyForm.elements.ad.value.trim().split(/\s+/)[0];
   keyForm.elements.sifre.value = '';               // şifre sayfada bile tutulmaz
   $('#welcome').textContent = `Hoş geldin, ${name}`;
+  $('#openTitle').innerHTML = 'Kapı <em>senin için</em> açıldı.';
   keyForm.classList.add('sent');
   keyForm.querySelector('.key-submit').textContent = 'Kapı açılıyor…';
+  unlock();
+});
+
+/* Kilit: anahtar verilmeden (form ya da misafir) kapı açılmaz, sayfa formda biter.
+   Bölümler yerinde kalır, yalnızca görünür yükseklik kesilir; böylece kamera ölçüleri bozulmaz.
+   Oturumda yalnızca "kapı açıldı" işareti tutulur; kişisel bilgi tutulmaz. */
+const mainEl = $('main');
+let locked = sessionStorage.getItem('zenith-kapi') !== 'acik';
+function applyLock() {
+  document.documentElement.classList.toggle('locked', locked);
+  mainEl.style.height = locked ? `${keySec.offsetTop + keySec.offsetHeight - mainEl.offsetTop}px` : '';
+  $('.hud-hint').textContent = locked ? 'Anahtar bekleniyor' : 'Kaydır';
+  if (lenis) lenis.resize();
+}
+function unlock(guest) {
+  if (!locked) return;
+  locked = false;
+  sessionStorage.setItem('zenith-kapi', 'acik');
+  applyLock();
+  measure();
   // Anahtar kabul edildi: kapı açılır, kamera eşiğe ilerler
   const y = openTo + innerHeight * 0.1;
-  if (lenis) lenis.scrollTo(y, { duration: 3.2 }); else scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' });
-});
+  const go = () => (lenis ? lenis.scrollTo(y, { duration: guest ? 2.6 : 3.2, force: true }) : scrollTo({ top: y, behavior: calm ? 'auto' : 'smooth' }));
+  requestAnimationFrame(go);
+}
+function knock() {
+  // Kilitliyken ileri bir yere gitmek isteyene kartı göster
+  const y = keySec.offsetTop + keySec.offsetHeight / 2 - innerHeight / 2;
+  if (lenis) lenis.scrollTo(y, { duration: 1.4, force: true }); else scrollTo({ top: y, behavior: 'smooth' });
+  keyForm.classList.remove('knock'); void keyForm.offsetWidth; keyForm.classList.add('knock');
+}
+addEventListener('click', (e) => {
+  const a = e.target.closest('a[href^="#"]');
+  if (!a) return;
+  if (a.classList.contains('key-guest')) {
+    e.preventDefault(); e.stopPropagation();
+    $('#welcome').textContent = 'Misafir';
+    unlock(true);
+    return;
+  }
+  if (!locked) return;
+  const target = $(a.getAttribute('href'));
+  if (target && target.offsetTop > keySec.offsetTop + 10) { e.preventDefault(); e.stopPropagation(); knock(); }
+}, true);
 
 /* ================= Ana döngü ================= */
 let uNow = 0, light = 0, openNow = 0, orbitNow = 0, last = performance.now();
@@ -793,7 +834,8 @@ const orbitPos = new THREE.Vector3();
 const camPos = new THREE.Vector3(), look = new THREE.Vector3(), tmpV = new THREE.Vector3();
 const goldA = new THREE.Color('#e8bd6e'), goldB = new THREE.Color('#8a6118');
 function frame(t) {
-  const dt = Math.min(t - last, 64); last = t;
+  // Tarayıcı bazen önceki kareden eski zaman verir; eksi süre kamerayı yolun dışına iter
+  const dt = clamp(t - last, 0, 64); last = Math.max(last, t);
   if (lenis) lenis.raf(t);
   const s = scrollY;
   const k = 1 - Math.exp(-dt / 160);
@@ -811,7 +853,7 @@ function frame(t) {
 
     // Kamera
     path.getPointAt(clamp(uNow, 0, 1), camPos);
-    path.getPointAt(Math.min(1, uNow + 0.02), look);
+    path.getPointAt(clamp(uNow + 0.02, 0, 1), look);
     // Kapıya hafif aşağıdan bakarak yaklaş: tepedeki yıldız da kadrajda kalsın
     const far = clamp((camPos.z - 48) / 40);
     if (uNow < doorU) look.lerp(tmpV.set(0, 2.4 + 0.5 * far, DOOR_Z), 0.65 * (1 - clamp((uNow - (doorU - 6 / PATH_LEN)) / (6 / PATH_LEN))));
@@ -910,8 +952,9 @@ function frame(t) {
 
 /* ================= Başlat ================= */
 setupRenderer();
+applyLock();
 measure();
-addEventListener('resize', () => { setupRenderer(); measure(); });
+addEventListener('resize', () => { setupRenderer(); applyLock(); measure(); });
 document.fonts?.ready.then(measure);
 addEventListener('load', measure);
 if (renderer) renderer.compile(scene, camera);
