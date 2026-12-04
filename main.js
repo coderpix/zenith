@@ -287,6 +287,43 @@ function ringParticles(radius, base, count, material) {
   }
   return pointCloud(pos, col, sc, material);
 }
+// Çizgi yerine yıldız noktaları: [a, b, a, b, ...] uç çiftleri boyunca dizilir, uzunlukla orantılı sayıda
+function segmentParticles(pts, base, perUnit, material, spread = 0.06) {
+  const segs = [];
+  let total = 0;
+  for (let i = 0; i < pts.length; i += 2) { const L = pts[i].distanceTo(pts[i + 1]); segs.push(L); total += L; }
+  const count = Math.max(1, Math.round(total * perUnit));
+  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), sc = new Float32Array(count);
+  const c = new THREE.Color(), p = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    let r = Math.random() * total, j = 0;
+    while (j < segs.length - 1 && r > segs[j]) { r -= segs[j]; j++; }
+    p.copy(pts[j * 2]).lerp(pts[j * 2 + 1], Math.random());
+    const s = Math.random() < 0.85 ? spread : spread * 4;
+    pos.set([p.x + gauss() * s, p.y + gauss() * s, p.z + gauss() * s], i * 3);
+    sparkColor(base, c);
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = 0.4 + Math.pow(Math.random(), 2) * 1.6;
+  }
+  return pointCloud(pos, col, sc, material);
+}
+// Eğri boyunca yıldız tozu izi. Noktalar baştan sona sıralı: setDrawRange ile iz ilerledikçe uzar
+function curveParticles(curve, perUnit, base, material, spread = 0.12) {
+  const count = Math.max(2, Math.round(curve.getLength() * perUnit));
+  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), sc = new Float32Array(count);
+  const c = new THREE.Color(), p = new THREE.Vector3();
+  for (let i = 0; i < count; i++) {
+    curve.getPointAt(clamp((i + Math.random()) / count), p);
+    const s = Math.random() < 0.85 ? spread : spread * 4;
+    pos.set([p.x + gauss() * s, p.y + gauss() * s, p.z + gauss() * s], i * 3);
+    sparkColor(base, c);
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = 0.5 + Math.pow(Math.random(), 2) * 1.8;
+  }
+  const pts = pointCloud(pos, col, sc, material);
+  pts.userData.count = count;
+  return pts;
+}
 
 /* ---------- Yol: uzaktan kapıya, kapıdan geçip on kapıya ---------- */
 const GATES = 10, GAP = 16, DOOR_Z = 26;
@@ -655,10 +692,12 @@ scene.add(finalGroup);
 
 /* ---------- Yolculuk haritası (yalnızca sonda, yukarıdan bakınca görünür) ---------- */
 const journey = (() => {
-  const lineMat = new THREE.MeshBasicMaterial({ color: '#e8bd6e', transparent: true, opacity: 0, depthWrite: false, fog: false });
+  // İz düz bir çizgi değil, yıldızlar gibi noktalardan bir toz şeridi
+  const lineMat = pointsMaterial(small ? 1.1 : 0.95, 0.5);
+  lineMat.uniforms.uAlpha.value = 0;
   // İz, kameranın durduğu yerde kesilmez: aynı akışla galaksinin tam merkezine kadar uzanır
   const trail = new THREE.CatmullRomCurve3([...pathPoints, FINAL.clone()]);
-  const line = new THREE.Mesh(new THREE.TubeGeometry(trail, 1000, 0.16, 6, false), lineMat);
+  const line = curveParticles(trail, small ? 9 : 14, new THREE.Color('#e8bd6e'), lineMat);
   const dots = [DOOR_POINT, ...gatePoints].map((p, i) => {
     const s = glowSprite(new THREE.Color(i ? COLORS[i - 1] : '#ffd27a'), i ? 8 : 12, 0, false);
     s.position.copy(p);
@@ -675,16 +714,16 @@ const journey = (() => {
    yıldızlardan bir takımyıldız; aynı yolda yürüyenler. İz, kaydırdıkça durağa doğru uzar. */
 const STOPS = [FINAL.clone(), FINAL.clone().add(new THREE.Vector3(140, 12, -90)), FINAL.clone().add(new THREE.Vector3(30, 26, -220))];
 const map = (() => {
-  const lineMat = new THREE.MeshBasicMaterial({ color: '#e8bd6e', transparent: true, opacity: 0, depthWrite: false, fog: false });
+  const lineMat = pointsMaterial(small ? 1.1 : 0.95, 0.5);
+  lineMat.uniforms.uAlpha.value = 0;
   // İki parça iz: merkez → II. durak, II → III. Her parça kendi ilerlemesiyle çizilir
   const legs = [[STOPS[0], new THREE.Vector3(60, -6, -20).add(FINAL), new THREE.Vector3(115, 18, -60).add(FINAL), STOPS[1]],
     [STOPS[1], new THREE.Vector3(150, 40, -160).add(FINAL), new THREE.Vector3(80, 14, -210).add(FINAL), STOPS[2]]].map((pts) => {
     const curve = new THREE.CatmullRomCurve3(pts);
-    const geo = new THREE.TubeGeometry(curve, 400, 0.16, 6, false);   // ilk izle aynı kalınlık
-    geo.setDrawRange(0, 0);
-    const mesh = new THREE.Mesh(geo, lineMat);
-    scene.add(mesh);
-    return { geo, total: geo.index.count, curve, len: curve.getLength() };
+    const dust = curveParticles(curve, small ? 9 : 14, new THREE.Color('#e8bd6e'), lineMat);   // ilk izle aynı yoğunluk
+    dust.geometry.setDrawRange(0, 0);
+    scene.add(dust);
+    return { geo: dust.geometry, total: dust.userData.count, curve, len: curve.getLength() };
   });
 
   // II. Durak: girdap bulutsu (turkuaz → mor → altın)
@@ -724,8 +763,10 @@ const map = (() => {
     linkPts.push(nodes[k], nodes[(k + 1) % K]);           // halka
     if (k % 3 === 0) linkPts.push(nodes[k], new THREE.Vector3()); // merkeze bağ
   }
-  const linkMat = new THREE.LineBasicMaterial({ color: '#ffe3a6', transparent: true, opacity: 0, depthWrite: false, fog: false });
-  g3.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(linkPts), linkMat));
+  // Bağlar da ilk bölümdeki yıldızlar gibi noktalardan: ince çizgi yerine yıldız tozu
+  const linkMat = pointsMaterial(small ? 0.75 : 0.6, 0.6);
+  linkMat.uniforms.uAlpha.value = 0;
+  g3.add(segmentParticles(linkPts, new THREE.Color('#ffe3a6'), small ? 12 : 20, linkMat, 0.12));
   const mat3 = pointsMaterial(small ? 0.8 : 0.7, 0.4);
   const star3 = starParticles(6, new THREE.Color('#e8bd6e'), small ? 1400 : 2400, mat3, 0.025);
   g3.add(star3);
@@ -778,9 +819,7 @@ const mgates = map.legs.flatMap((leg, li) => MG_T.map((tt, k) => {
     }
     const hexPts = [];
     for (let j = 0; j < 6; j++) hexPts.push(pts[j], pts[(j + 2) % 6]);   // iki üçgen: altı köşeli yıldız
-    const lm = new THREE.LineBasicMaterial({ color: '#ffe3a6', transparent: true, opacity: 0, depthWrite: false, fog: false });
-    spin.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(hexPts), lm));
-    lines.push(lm);
+    spin.add(segmentParticles(hexPts, new THREE.Color('#ffe3a6'), small ? 18 : 30, pmat, 0.04));
   }
   const halo = glowSprite(color, 11, 0, false);
   g.add(outer, spin, halo);
@@ -1128,15 +1167,15 @@ function frame(t) {
 
     // Yolculuk haritası: geçilen yol altın bir iz, kapı ve on kapı ışık noktaları olarak belirir
     const mapA = ease(clamp((orbitNow - 0.12) / 0.45));
-    journey.lineMat.opacity = mapA * 0.75;
+    journey.lineMat.uniforms.uAlpha.value = mapA * 0.9;
     journey.dots.forEach((d) => { d.material.opacity = mapA * 0.85; });
     // Yolun devamı: iz ayak ayak uzar, vardığı durak yanar; henüz varılmayan durak sönük görünür
     // İlk yolculuktaki gibi: kapılardan geçerken iz görünmez, kamera yükselip uzaklaşınca belirir
-    map.lineMat.opacity = mapA * 0.75 * Math.pow(1 - fly, 3);
+    map.lineMat.uniforms.uAlpha.value = mapA * 0.9 * Math.pow(1 - fly, 3);
     // İz, geçilen yol kadar çizilir
     map.legs.forEach((leg, i) => {
       const reach = legNow[i];
-      leg.geo.setDrawRange(0, Math.floor(leg.total * reach / 6) * 6);
+      leg.geo.setDrawRange(0, Math.floor(leg.total * reach));
     });
     mgates.forEach((g) => {
       const f = legNow[g.li];
@@ -1145,7 +1184,7 @@ function frame(t) {
       const a = mapA * (0.22 + 0.78 * act) * (0.3 + 0.7 * near);
       g.pmat.uniforms.uAlpha.value = a;
       g.halo.material.opacity = mapA * (0.04 + 0.16 * act) * near;
-      g.extra.forEach((m) => { m.opacity = a * (m.isLineBasicMaterial ? 0.55 : 0.95); });
+      g.extra.forEach((m) => { m.opacity = a * 0.95; });
       g.g.scale.setScalar(1 + 0.18 * act);
       if (!calm) g.spin.rotation.z += (g.li === 0 ? 0.004 : -0.0015) * (0.4 + act) * dt / 16;
     });
@@ -1154,7 +1193,7 @@ function frame(t) {
     map.glow2.material.opacity = mapA * (0.03 + 0.12 * on2);
     map.mat3.uniforms.uAlpha.value = mapA * (0.25 + 0.75 * on3);
     map.glow3.material.opacity = mapA * (0.03 + 0.12 * on3);
-    map.linkMat.opacity = mapA * 0.6 * on3;
+    map.linkMat.uniforms.uAlpha.value = mapA * 0.85 * on3;
     map.sprites3.forEach((sp) => { sp.material.opacity = mapA * (0.2 + 0.7 * on3); });
     if (!calm) { map.g2.rotateY(0.00025 * dt); map.g3.rotation.z += 0.00008 * dt; }
 
