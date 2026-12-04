@@ -987,25 +987,27 @@ function setupRenderer() {
   if (!renderer) return;
   const dpr = Math.min(devicePixelRatio || 1, small ? 1.5 : 2);
   renderer.setPixelRatio(dpr);
-  renderer.setSize(innerWidth, innerHeight, false);
+  // Tuval ekranın büyük yüksekliğinde sabit durur (CSS 100lvh): telefonda adres çubuğu açılıp kapanırken boyu değişmez
+  const W = innerWidth, H = canvas.clientHeight || innerHeight;
+  renderer.setSize(W, H, false);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
-  pointUniforms.uPix.value = dpr * (innerHeight / 900);
-  camera.aspect = innerWidth / innerHeight;
-  camera.fov = innerWidth < innerHeight ? 74 : 58;
+  pointUniforms.uPix.value = dpr * (H / 900);
+  camera.aspect = W / H;
+  camera.fov = W < H ? 74 : 58;
   camera.updateProjectionMatrix();
   if (!small && !calm) {
     if (!composer) {
       // Kenar yumuşatmalı hedef: parıltı efekti açıkken kenarlar tırtıklanmasın
-      const target = new THREE.WebGLRenderTarget(innerWidth * dpr, innerHeight * dpr, { samples: 4 });
+      const target = new THREE.WebGLRenderTarget(W * dpr, H * dpr, { samples: 4 });
       composer = new EffectComposer(renderer, target);
       composer.addPass(new RenderPass(scene, camera));
-      bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.95, 0.7, 0.12);
+      bloom = new UnrealBloomPass(new THREE.Vector2(W, H), 0.95, 0.7, 0.12);
       composer.addPass(bloom);
       composer.addPass(new OutputPass());
     }
     composer.setPixelRatio(dpr);
-    composer.setSize(innerWidth, innerHeight);
+    composer.setSize(W, H);
   }
 }
 
@@ -1018,8 +1020,15 @@ gateSections.forEach((el) => el.style.setProperty('--gate', COLORS[+el.dataset.g
 const doorSec = $('#kapi'), keySec = $('#anahtar'), openSec = $('#acilis'), intro = $('#kapilar'), arrive = $('#varis'), mapSec = $('#harita');
 const stopSecs = $$('.stop');
 let anchors = [], openFrom = 0, openTo = 1, orbitFrom = 1, orbitTo = 2, stopS = [0, 1, 2], legA = [[], []];
+let layoutH = innerHeight, footTop = 1e9;
 function measure() {
   const vh = innerHeight;
+  layoutH = vh;
+  const abs = (el) => el.getBoundingClientRect().top + scrollY;
+  for (const el of textGates) el._mid = abs(el) + el.offsetHeight / 2;
+  for (const m of marks) m.top = abs(m.el);
+  const ft = $('footer');
+  footTop = ft.offsetHeight ? abs(ft) : 1e9;
   const center = (el) => el.offsetTop + el.offsetHeight / 2 - vh / 2;
   const before = (d) => (doorU - d / PATH_LEN);
   openFrom = openSec.offsetTop - vh * 0.35;
@@ -1083,24 +1092,25 @@ let lastMark = null;
 function hud(s) {
   const vh = innerHeight;
   let cur = marks[0];
-  for (const m of marks) if (m.el.getBoundingClientRect().top <= vh * 0.5) cur = m;
+  for (const m of marks) if (m.top - s <= layoutH * 0.5) cur = m;
   if (cur !== lastMark) {
     lastMark = cur;
     $('#hudNum').textContent = cur.num;
     $('#hudName').textContent = cur.name;
   }
   $('#top').classList.toggle('solid', s > vh * 0.6);
-  $('#hud').classList.toggle('away', $('footer').getBoundingClientRect().top < vh - 40);
+  $('#hud').classList.toggle('away', footTop - s < vh - 40);
   const max = document.documentElement.scrollHeight - vh;
   $('#hudBar').style.transform = `scaleX(${(s / Math.max(1, max)).toFixed(4)})`;
 }
 
+// Her karede ölçüm yapmadan: bölüm konumları measure() içinde bir kez alınır. Ölç-yaz-ölç döngüsü
+// (layout thrashing) telefonda kaydırmayı takıltırdı.
 function sections() {
-  const vh = innerHeight;
+  const vh = layoutH, y = scrollY;
   for (const el of textGates) {
     const art = el.firstElementChild;
-    const r = art.getBoundingClientRect();
-    const d = (r.top + r.height / 2 - vh * 0.5) / vh;
+    const d = (el._mid - y - vh * 0.5) / vh;
     art.style.opacity = clamp(1.25 - Math.abs(d) * 2.2).toFixed(3);
     if (!calm) art.style.transform = `translateY(${(d * -40).toFixed(1)}px)`;
   }
@@ -1412,7 +1422,16 @@ function frame(t) {
 setupRenderer();
 applyLock();
 measure();
-addEventListener('resize', () => { setupRenderer(); applyLock(); measure(); });
+// Telefonda kaydırırken adres çubuğu açılıp kapanır ve tarayıcı bunu boyut değişimi sayar. Yalnızca yükseklik
+// biraz değiştiyse hiçbir şeyi yeniden kurma: kamera noktaları kaymaz, yıldızlar boy değiştirmez, kaydırma takılmaz.
+const coarse = matchMedia('(pointer: coarse)').matches;
+let lastW = innerWidth, lastH = innerHeight;
+addEventListener('resize', () => {
+  const barOnly = coarse && innerWidth === lastW && Math.abs(innerHeight - lastH) < 160;
+  if (barOnly) return;
+  lastW = innerWidth; lastH = innerHeight;
+  setupRenderer(); applyLock(); measure();
+});
 // Yazı tipleri yüklenince bölüm boyları değişir: kilit yüksekliğini ve kamera noktalarını yenile
 if (document.fonts) document.fonts.ready.then(() => { applyLock(); measure(); });
 document.fonts?.ready.then(measure);
