@@ -288,7 +288,7 @@ function ringParticles(radius, base, count, material) {
   return pointCloud(pos, col, sc, material);
 }
 // Çizgi yerine yıldız noktaları: [a, b, a, b, ...] uç çiftleri boyunca dizilir, uzunlukla orantılı sayıda
-function segmentParticles(pts, base, perUnit, material, spread = 0.06) {
+function segmentParticles(pts, base, perUnit, material, spread = 0.06, tones = null) {
   const segs = [];
   let total = 0;
   for (let i = 0; i < pts.length; i += 2) { const L = pts[i].distanceTo(pts[i + 1]); segs.push(L); total += L; }
@@ -301,7 +301,7 @@ function segmentParticles(pts, base, perUnit, material, spread = 0.06) {
     p.copy(pts[j * 2]).lerp(pts[j * 2 + 1], Math.random());
     const s = Math.random() < 0.85 ? spread : spread * 4;
     pos.set([p.x + gauss() * s, p.y + gauss() * s, p.z + gauss() * s], i * 3);
-    sparkColor(base, c);
+    if (tones) c.copy(tones[(Math.random() * tones.length) | 0]); else sparkColor(base, c);
     col.set([c.r, c.g, c.b], i * 3);
     sc[i] = 0.4 + Math.pow(Math.random(), 2) * 1.6;
   }
@@ -790,7 +790,67 @@ const map = (() => {
 
 /* ---------- Durak kapıları: II ve III. durağa giden izin üzerinde üçer kapı ----------
    On hane kapısından ayrı dursunlar diye biçimleri farklı: II. durakta iç içe dönen iki halka
-   (turkuaz/mor, girdabın dili), III. durakta halkaya bağlı altı yıldız (takımyıldızın dili). */
+   (turkuaz/mor, girdabın dili), III. durakta halkadan merkeze kıvrılan altın sarmal (tekâmül yolu). */
+// Her kapının ortasında başlığını anlatan küçük bir sembol, yıldız noktalarından. Hepsi yatayda simetrik:
+// kamera kapıya arkadan baktığında da aynı görünür. Ölçü: yarıçapı ~2 birimlik alana sığar.
+const SYMBOLS = (() => {
+  const V = (x, y) => new THREE.Vector3(x, y, 0);
+  const seg = (out, ...xy) => { for (let i = 0; i + 3 < xy.length; i += 2) out.push(V(xy[i], xy[i + 1]), V(xy[i + 2], xy[i + 3])); return out; };
+  const arc = (out, cx, cy, r, a0, a1, n = 28) => {
+    for (let i = 0; i < n; i++) {
+      const a = a0 + (a1 - a0) * (i / n), b = a0 + (a1 - a0) * ((i + 1) / n);
+      out.push(V(cx + Math.cos(a) * r, cy + Math.sin(a) * r), V(cx + Math.cos(b) * r, cy + Math.sin(b) * r));
+    }
+    return out;
+  };
+  const mirror = (out) => { const n = out.length; for (let i = 0; i < n; i++) out.push(V(-out[i].x, out[i].y)); return out; };
+  // II·1 Bioenerji ve dua: avuçtan yükselen kandil alevi
+  const kandil = arc([], 0, -0.3, 1.5, Math.PI * 1.08, Math.PI * 1.92);
+  const flame = [];
+  for (let i = 0; i < 14; i++) {
+    const f = (t) => [0.62 * Math.pow(Math.sin(Math.PI * t), 0.9) * (1 - 0.35 * t), -0.15 + 2.0 * t];
+    const [x0, y0] = f(i / 14), [x1, y1] = f((i + 1) / 14);
+    flame.push(V(x0, y0), V(x1, y1));
+  }
+  kandil.push(...mirror(flame));
+  // II·2 Bilinçaltı kayıtları: zemin çizgisi; üstte dallar, altta gizli kökler (aileden gelen)
+  const kok = [];
+  seg(kok, 0, 0.55, 0.55, 1.05); seg(kok, 0.08, 0.95, 0.4, 1.45);              // dallar
+  seg(kok, 0, -0.05, 0.3, -0.5, 0.5, -1.1, 0.45, -1.7);                        // kökler: kıvrılıp dallanır
+  seg(kok, 0, -0.05, 0.6, -0.35, 1.05, -0.75, 1.35, -1.3);
+  seg(kok, 0.3, -0.5, 0.75, -0.85, 0.85, -1.4);
+  seg(kok, 0, -0.05, 0.12, -0.8, 0.15, -1.55);
+  mirror(kok);
+  arc(kok, 0, 1.05, 0.95, -0.1, Math.PI + 0.1, 30);                            // taç
+  seg(kok, 0, -0.05, 0, 1.25);                                                 // gövde
+  seg(kok, -1.75, 0, 1.75, 0);                                                 // zemin: görünenle görünmeyenin sınırı
+  // II·3 Tek seans ya da süreç: kum saati
+  const kum = [];
+  seg(kum, 0, 1.75, 1.05, 1.75); seg(kum, 0, -1.75, 1.05, -1.75);
+  seg(kum, 0.9, 1.75, 0.08, 0.05); seg(kum, 0.9, -1.75, 0.08, -0.05);
+  mirror(kum);
+  seg(kum, 0, -0.05, 0, -1.2);
+  arc(kum, 0, -1.75, 0.6, 0.2, Math.PI - 0.2, 12);
+  // III·1 Rehberlik: pusula, yukarıyı gösteren iğne
+  const pusula = arc([], 0, 0, 1.85, 0, Math.PI * 2, 48);
+  seg(pusula, 0, 1.55, 0.36, 0, 0, -1.55, -0.36, 0, 0, 1.55);
+  seg(pusula, 0, 1.55, 0, -1.55);
+  // III·2 Grup buluşmaları: ortadaki ışığın çevresinde oturan bir sohbet halkası
+  const halka = arc([], 0, 0, 0.32, 0, Math.PI * 2, 14);
+  for (let j = 0; j < 7; j++) {
+    const a = Math.PI / 2 + (j / 7) * Math.PI * 2;
+    arc(halka, Math.cos(a) * 1.55, Math.sin(a) * 1.55, 0.26, 0, Math.PI * 2, 12);
+  }
+  // III·3 Eğitimler: açık kitap ve sayfalardaki satırlar
+  const kitap = mirror(seg(seg(seg(seg(seg([], 0, 0.85, 0.9, 1.15, 1.85, 1.05, 1.85, -0.95, 0.9, -0.85, 0, -1.15),
+    0.35, 0.55, 1.5, 0.65), 0.35, 0.15, 1.5, 0.25), 0.35, -0.25, 1.5, -0.15), 0.35, -0.65, 1.2, -0.55));
+  seg(kitap, 0, 0.85, 0, -1.15);
+  return [[kandil, kok, kum], [pusula, halka, kitap]];
+})();
+const SYMBOL_TONES = [
+  ['#e6fbff', '#9fe6ff', '#ffffff', '#ffe3a6'].map((c) => new THREE.Color(c)),
+  ['#fff3d8', '#ffe3a6', '#ffd08a', '#ffffff'].map((c) => new THREE.Color(c)),
+];
 const MG_T = [0.3, 0.52, 0.74], FLY_UP = 4;   // kamera izin 4 birim üstünden uçar; kapılar da o hizada, iz kapının altından geçer
 const MG_COL = [['#3fc9f5', '#6fd6ff', '#8fb8ff'], ['#ffd27a', '#e8bd6e', '#ffe3a6']];
 const mgates = map.legs.flatMap((leg, li) => MG_T.map((tt, k) => {
@@ -807,22 +867,25 @@ const mgates = map.legs.flatMap((leg, li) => MG_T.map((tt, k) => {
     inner2.rotation.y = 0.55;
     spin.add(inner, inner2);
   } else {
-    const pts = [];
-    for (let j = 0; j < 6; j++) {
-      const a = (j / 6) * Math.PI * 2 + Math.PI / 2;
-      const p = new THREE.Vector3(Math.cos(a) * 4.4, Math.sin(a) * 4.4, 0);
-      pts.push(p);
-      const s = glowSprite(new THREE.Color(COLORS[(j + k * 2) % 7]), 1.6, 0, false);
-      s.position.copy(p);
-      spin.add(s);
-      lines.push(s.material);
+    // Tekâmül: halkadan merkeze doğru dönerek yürünen yol. İçe kıvrılan sarmal, yalnızca altın ve beyaz tonlarda
+    const n = small ? 600 : 1000;
+    const pos = new Float32Array(n * 3), col = new Float32Array(n * 3), sc = new Float32Array(n);
+    const tones = [new THREE.Color('#ffe3a6'), new THREE.Color('#e8bd6e'), new THREE.Color('#fff3d8'), new THREE.Color('#ffd08a')];
+    for (let i = 0; i < n; i++) {
+      const u = Math.random();
+      const r = 2.55 + 1.6 * Math.pow(1 - u, 0.85), a = u * Math.PI * 2 * 1.6 + Math.PI / 2;   // ortası sembole kalır
+      const s = Math.random() < 0.85 ? 0.05 : 0.18;
+      pos.set([Math.cos(a) * r + gauss() * s, Math.sin(a) * r + gauss() * s, gauss() * s * 0.6], i * 3);
+      const c = tones[(Math.random() * tones.length) | 0];
+      col.set([c.r, c.g, c.b], i * 3);
+      sc[i] = (0.4 + Math.pow(Math.random(), 2) * 1.6) * (0.7 + 0.6 * u);   // merkeze yaklaştıkça noktalar parlar
     }
-    const hexPts = [];
-    for (let j = 0; j < 6; j++) hexPts.push(pts[j], pts[(j + 2) % 6]);   // iki üçgen: altı köşeli yıldız
-    spin.add(segmentParticles(hexPts, new THREE.Color('#ffe3a6'), small ? 18 : 30, pmat, 0.04));
+    spin.add(pointCloud(pos, col, sc, pmat));
   }
   const halo = glowSprite(color, 11, 0, false);
-  g.add(outer, spin, halo);
+  // Başlığın sembolü: dönmez, hep dik durur
+  const symbol = segmentParticles(SYMBOLS[li][k], color, small ? 70 : 110, pmat, 0.028, SYMBOL_TONES[li]);
+  g.add(outer, spin, halo, symbol);
   g.position.copy(leg.curve.getPointAt(tt)); g.position.y += FLY_UP;
   g.lookAt(g.position.clone().add(leg.curve.getTangentAt(tt)));
   scene.add(g);
