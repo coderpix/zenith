@@ -350,6 +350,27 @@ function nearestU(p) {
 const doorU = nearestU(DOOR_POINT);
 const gateU = gatePoints.map(nearestU);
 
+/* ---------- Galaksi dokusu: ilk galaksinin yöntemiyle, durakların kendi biçiminde ----------
+   Yıldızların çoğu kolun üstünde sıkı durur, azı dışarı saçılır (pow ile); merkezde yoğun bir çekirdek,
+   kesin ve ince noktalar. Böylece üç durak aynı gerçekçi dokuda, farklı biçimlerde görünür. */
+function galaxyCloud({ count, R, arms, turn, rnd = 0.32, pow = 3, bulge = 0.14, flat = 0.25, colorAt, accent = 0, plane = 'xz' }) {
+  const pos = new Float32Array(count * 3), col = new Float32Array(count * 3), sc = new Float32Array(count);
+  const c = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    const isB = i < count * bulge;
+    const r = isB ? Math.pow(Math.random(), 2) * R * 0.18 : Math.pow(Math.random(), 1.25) * R;
+    const a = ((i % arms) / arms) * Math.PI * 2 + turn(r);
+    const off = () => Math.pow(Math.random(), pow) * (Math.random() < 0.5 ? 1 : -1) * rnd * Math.max(r, R * 0.04);
+    const x = Math.cos(a) * r + off(), h = off() * (isB ? 0.8 : flat), y = Math.sin(a) * r + off();
+    if (plane === 'xz') pos.set([x, h, y], i * 3); else pos.set([x, y, h], i * 3);
+    colorAt(clamp(r / R), c);
+    if (!isB && accent && Math.random() < accent) c.set(COLORS[(Math.random() * 7) | 0]);
+    col.set([c.r, c.g, c.b], i * 3);
+    sc[i] = (isB ? 1.4 : 0.6) + Math.random() * 1.2;
+  }
+  return { pos, col, sc };
+}
+
 /* ---------- Galaksi: spiral kollar, yoğun merkez ---------- */
 const galaxy = (() => {
   const count = small ? 18000 : 32000, R = 120, branches = 4, spin = 1.15, rnd = 0.32, pow = 3;
@@ -804,58 +825,40 @@ const map = (() => {
     return { geo: dust.geometry, total: dust.userData.count, curve, len: curve.getLength() };
   });
 
-  // II. Durak: girdap bulutsu (turkuaz → mor → altın)
-  const n2 = small ? 2600 : 5200;
-  const pos2 = new Float32Array(n2 * 3), col2 = new Float32Array(n2 * 3), sc2 = new Float32Array(n2);
+  // II. Durak: girdap (altın → turkuaz → mor), üç kol; ilk galaksiyle aynı dokuda
   const cA = new THREE.Color('#3fc9f5'), cB = new THREE.Color('#b06bff'), cC = new THREE.Color('#ffd08a'), c = new THREE.Color();
-  for (let i = 0; i < n2; i++) {
-    const r = Math.pow(Math.random(), 0.7) * 26, a = r * 0.22 + (i % 3) * (Math.PI * 2 / 3) + gauss() * 0.35;
-    pos2.set([Math.cos(a) * r, gauss() * (2 + r * 0.08), Math.sin(a) * r], i * 3);
-    c.copy(cC).lerp(cA, clamp(r / 12)).lerp(cB, clamp((r - 12) / 14));
-    col2.set([c.r, c.g, c.b], i * 3);
-    sc2[i] = 0.7 + Math.random() * 1.4;
-  }
-  const mat2 = pointsMaterial(small ? 1.3 : 0.9, 0.3);
-  const vortex = pointCloud(pos2, col2, sc2, mat2);
-  const g2 = new THREE.Group();
-  g2.add(vortex);
+  const G2 = galaxyCloud({
+    count: small ? 11000 : 22000, R: 30, arms: 3, turn: (r) => r * 0.2, plane: 'xy',
+    colorAt: (t, out) => out.copy(cC).lerp(cA, clamp(t / 0.4)).lerp(cB, clamp((t - 0.4) / 0.6)), accent: 0.03,
+  });
+  const mat2 = pointsMaterial(small ? 1.25 : 0.85, 0.25);
+  const vortex = pointCloud(G2.pos, G2.col, G2.sc, mat2);
+  // Girdap kendi içinde döner (spin2); dış grup her karede kameraya döner: hiçbir açıdan çizgi gibi görünmez
+  const g2 = new THREE.Group(), spin2 = new THREE.Group();
+  spin2.add(vortex);
+  g2.add(spin2);
   const glow2 = glowSprite(new THREE.Color('#6fd6ff'), 60, 0, false);
   g2.add(glow2);
   g2.position.copy(STOPS[1]);
-  g2.rotation.set(0.9, 0, -0.3);
   scene.add(g2);
 
-  // III. Durak: Tekâmül. Altın oranla dizilmiş binlerce noktadan ışıyan bir disk: her nokta yolda
-  // yürüyen biri, hepsi birlikte tek bir bütün (kesrette vahdet). Ortada sekiz köşeli yıldız, merkez nur.
+  // III. Durak: Tekâmül. İki kollu altın sarmal galaksi: kollar altın orana göre açılır (her çeyrek
+  // turda φ kat). Her nokta yolda yürüyen biri, hepsi birlikte tek bir ışık (kesrette vahdet).
+  // İlk galaksiyle aynı dokuda; ortada sekiz köşeli yıldız.
   const g3 = new THREE.Group();
-  const GOLDEN = Math.PI * (3 - Math.sqrt(5)), R3 = 26;
-  const nD = small ? 4200 : 8000;
-  const posD = new Float32Array(nD * 3), colD = new Float32Array(nD * 3), scD = new Float32Array(nD);
+  const R3 = 28, B = 2 * Math.log((1 + Math.sqrt(5)) / 2) / Math.PI;
   const tCore = new THREE.Color('#fff6e4'), tGold = new THREE.Color('#ffd08a'), tDeep = new THREE.Color('#e8a94e'), tEdge = new THREE.Color('#b99cff');
-  for (let i = 0; i < nD; i++) {
-    const f = (i + 0.5) / nD, r = R3 * Math.sqrt(f), a = i * GOLDEN;
-    const j = 0.12 + f * 0.5;                              // içte düzenli, dışa doğru dağılan
-    posD.set([Math.cos(a) * r + gauss() * j, Math.sin(a) * r + gauss() * j, gauss() * (0.4 + (1 - f) * 1.6)], i * 3);
-    c.copy(tCore).lerp(tGold, clamp(f / 0.35)).lerp(tDeep, clamp((f - 0.35) / 0.4)).lerp(tEdge, clamp((f - 0.75) / 0.25) * 0.6);
-    colD.set([c.r, c.g, c.b], i * 3);
-    scD[i] = (0.5 + Math.random() * 1.1) * (1.5 - f * 0.8);
-  }
-  const linkMat = pointsMaterial(small ? 0.85 : 0.7, 0.45);    // disk (eski adla, döngüde aynı yerden yönetilir)
+  const G3 = galaxyCloud({
+    count: small ? 11000 : 22000, R: R3, arms: 2, turn: (r) => Math.log(Math.max(r, 1.2) / 1.2) / B, plane: 'xy',
+    colorAt: (t, out) => {
+      out.copy(tCore).lerp(tGold, clamp(t / 0.3)).lerp(tDeep, clamp((t - 0.3) / 0.45)).lerp(tEdge, clamp((t - 0.7) / 0.3) * 0.55);
+      if (Math.random() < 0.12) out.set('#ffffff');      // arada beyaz yıldızlar: tek renk durmasın
+      return out;
+    },
+  });
+  const linkMat = pointsMaterial(small ? 1.25 : 0.85, 0.25);    // galaksi (eski adla, döngüde aynı yerden yönetilir)
   linkMat.uniforms.uAlpha.value = 0;
-  g3.add(pointCloud(posD, colD, scD, linkMat));
-  // Altın sarmal kollar: her çeyrek turda φ kadar açılan sarmal (altın oran), galaksi gibi iki kol
-  const nA = small ? 3200 : 6000, B = 2 * Math.log((1 + Math.sqrt(5)) / 2) / Math.PI;
-  const posA = new Float32Array(nA * 3), colA = new Float32Array(nA * 3), scA = new Float32Array(nA);
-  for (let i = 0; i < nA; i++) {
-    const t = Math.pow(Math.random(), 0.75), r = 1.5 + t * (R3 - 1.5);
-    const a = (i % 2) * Math.PI + Math.log(r / 1.5) / B + gauss() * 0.12;
-    const w = 0.35 + r * 0.07;
-    posA.set([Math.cos(a) * r + gauss() * w, Math.sin(a) * r + gauss() * w, gauss() * (0.3 + 0.6 * (1 - t))], i * 3);
-    c.copy(tCore).lerp(tGold, clamp(t / 0.5)).lerp(tDeep, clamp((t - 0.5) / 0.5) * 0.7);
-    colA.set([c.r, c.g, c.b], i * 3);
-    scA[i] = (0.7 + Math.random() * 1.5) * (1.6 - t * 0.7);
-  }
-  g3.add(pointCloud(posA, colA, scA, linkMat));
+  g3.add(pointCloud(G3.pos, G3.col, G3.sc, linkMat));
   const mat3 = pointsMaterial(small ? 0.8 : 0.7, 0.4);
   const star3 = starParticles(6, new THREE.Color('#ffe3a6'), small ? 1400 : 2400, mat3, 0.025);
   const star3b = starParticles(3.6, new THREE.Color('#fff3d8'), small ? 800 : 1400, mat3, 0.025);
@@ -880,7 +883,7 @@ const map = (() => {
   g3.position.copy(STOPS[2]);
   scene.add(g3);
 
-  return { lineMat, legs, mat2, glow2, mat3, glow3, linkMat, g2, g3, spin3, sprites3: [] };
+  return { lineMat, legs, mat2, glow2, mat3, glow3, linkMat, g2, spin2, g3, spin3, sprites3: [] };
 })();
 
 /* ---------- Durak kapıları: II ve III. durağa giden izin üzerinde üçer kapı ----------
@@ -1344,7 +1347,8 @@ function frame(t) {
     map.glow3.material.opacity = mapA * (0.04 + 0.26 * on3);
     map.linkMat.uniforms.uAlpha.value = mapA * (0.15 + 0.85 * on3);
     map.sprites3.forEach((sp) => { sp.material.opacity = mapA * (0.2 + 0.7 * on3); });
-    if (!calm) { map.g2.rotateY(0.00025 * dt); map.spin3.rotation.z += 0.00008 * dt; }
+    if (!calm) { map.spin2.rotation.z -= 0.00025 * dt; map.spin3.rotation.z += 0.00008 * dt; }
+    map.g2.lookAt(camera.position); map.g2.rotateX(-0.45);
     map.g3.lookAt(camera.position); map.g3.rotateX(-0.5);
 
     gates.forEach((g, i) => {
